@@ -32,6 +32,7 @@ class DurumEnum(str, enum.Enum):
     kismen_onaylandi = "Kısmen Onaylandı"
     reddedildi = "Reddedildi"
     iade_edildi = "İade Edildi"
+    eksik_bilgi = "Eksik Bilgi"   # Meryem: petition router uyumluluğu için korundu
 
 
 class KararEnum(str, enum.Enum):

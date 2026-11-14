@@ -64,7 +64,6 @@ class PetitionResponse(BaseModel):
     aciklama: Optional[str] = None
     durum: DurumEnum
     hoca_notu: Optional[str] = None
-    dosya_yolu: Optional[str] = None
     olusturma_tarihi: datetime
     guncelleme_tarihi: datetime
     dersler: List[PetitionCourseResponse] = []

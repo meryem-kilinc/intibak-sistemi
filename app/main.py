@@ -22,9 +22,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Router'ları bağla (Meryem ekleyecek)
-# from app.routers import auth, petitions
-# app.include_router(auth.router, prefix="/auth", tags=["auth"])
+# Router'ları bağla
+from app.routers import auth
+app.include_router(auth.router, prefix="/auth", tags=["auth"])
+# from app.routers import petitions
 # app.include_router(petitions.router, prefix="/petitions", tags=["petitions"])
 
 

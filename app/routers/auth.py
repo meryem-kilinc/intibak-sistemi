@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User
-from app.schemas.auth import LoginRequest, Token, UserResponse
+from app.schemas.auth import LoginRequest, LoginResponse, UserResponse
 from app.core.security import verify_password, create_access_token
 from app.core.deps import get_current_user
 
@@ -12,9 +12,9 @@ router = APIRouter()
 
 @router.post(
     "/login",
-    response_model=Token,
+    response_model=LoginResponse,
     summary="Kullanıcı Girişi",
-    description="E-posta ve şifre ile giriş yaparak JWT access token alır.",
+    description="E-posta ve şifre ile giriş yaparak JWT access token ve kullanıcı bilgilerini alır.",
 )
 def login(login_data: LoginRequest, db: Session = Depends(get_db)):
     """JSON formatında e-posta ve şifre kabul ederek kullanıcıyı doğrular ve JWT token üretir."""
@@ -33,7 +33,14 @@ def login(login_data: LoginRequest, db: Session = Depends(get_db)):
     }
     access_token = create_access_token(data=token_data)
 
-    return Token(access_token=access_token, token_type="bearer")
+    # Kullanıcı bilgileri doğrudan veritabanı kaydından alınır (UserResponse şifre alanı içermez).
+    kullanici = UserResponse.model_validate(user).model_dump()
+    return LoginResponse(
+        access_token=access_token,
+        token=access_token,
+        token_type="bearer",
+        **kullanici,
+    )
 
 
 @router.get(

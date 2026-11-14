@@ -22,5 +22,15 @@ class UserResponse(BaseModel):
     email: str
     rol: RolEnum
     ogrenci_no: Optional[str] = None
+    bolum: Optional[str] = None
+    donem: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class LoginResponse(Token, UserResponse):
+    """Giriş yanıtı: JWT token ve veritabanındaki kullanıcı bilgileri (şifre alanı içermez).
+
+    `token`, frontend uyumluluğu için `access_token` ile aynı JWT değerini taşır.
+    """
+    token: str

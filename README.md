@@ -129,7 +129,7 @@ Veritabanı yapısı `app/models.py` içinde tanımlanmış SQLAlchemy modelleri
 | Metot | Endpoint | Yetki / Rol | Açıklama |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Açık | Sunucunun ayakta olduğunu doğrular (`status: ok`) |
-| `POST` | `/auth/login` | Açık (JSON) | E-posta ve şifre ile giriş yaparak JWT access token alır |
+| `POST` | `/auth/login` | Açık (JSON) | E-posta ve şifre ile giriş yapar; JWT (`access_token` ve aynı değerle `token`) ve kullanıcı bilgilerini (`id`, `ad_soyad`, `email`, `rol`, `ogrenci_no`, `bolum`, `donem`) döndürür |
 | `GET` | `/auth/me` | Bearer Token | Giriş yapan kullanıcının profil bilgilerini şifresiz döndürür |
 | `POST` | `/petitions/` | `ogrenci` | Yeni intibak dilekçesi ve ders eşleştirmelerini aynı transaction'da kaydeder |
 | `GET` | `/petitions/mine` | `ogrenci` | Öğrencinin yalnızca kendi dilekçelerini listeler (kanonik endpoint) |
@@ -224,14 +224,38 @@ Frontend `http://localhost:5173` adresinde açılır.
 
 ---
 
-## 🧪 Test Durumu
+## 🧪 Testleri Çalıştırma
+
+Otomatik testler proje kök dizinindeki `tests/` klasöründe bulunur. Test bağımlılıkları (`pytest`, `httpx`) üretim bağımlılıklarından ayrı olarak `requirements-dev.txt` dosyasında tutulur.
+
+### Kurulum
+```bash
+pip install -r requirements.txt
+pip install -r requirements-dev.txt
+```
+
+### Testleri çalıştırma
+Proje kök dizininde:
+```bash
+python -m pytest tests -v
+```
+
+### Test veritabanı
+- Testler her test için sıfırdan oluşturulan **izole bir in-memory SQLite veritabanı** kullanır ve test bitince bu veritabanı silinir.
+- `tests/conftest.py`, uygulama yüklenmeden önce `DATABASE_URL` değerini SQLite'a yönlendirir. Bu nedenle yerel `.env` dosyasında gerçek PostgreSQL adresi tanımlı olsa bile testler PostgreSQL'e bağlanmaz ve oradaki kayıtları **değiştirmez**.
+- PostgreSQL servisinin çalışıyor olması gerekmez.
+
+---
+
+## 📋 Test Durumu
 
 > ⚠️ **Test Durumu Bilgilendirmesi:**
-> - **Otomatik Testler (İzole FastAPI TestClient & in-memory SQLite):**
+> - **Repodaki Otomatik Testler (`tests/`, pytest):**
+>   - **Authentication (`tests/test_auth.py`):** 12/12 test başarılı (öğrenci, öğretim elemanı ve öğrenci işleri girişi, yanlış şifre ve kayıtlı olmayan e-posta 401, `token` ile `access_token` eşitliği, login yanıtındaki kullanıcı bilgileri, `/auth/me` yanıtında `bolum` ve `donem`, geçersiz token 401, tokensız erişim 401).
+> - **Önceki Otomatik Testler (henüz repoya taşınmamış betikler, TestClient & in-memory SQLite):**
 >   - **Authentication:** 5/5 test başarılı (doğru login 200, yanlış şifre 401, geçerli token 200, geçersiz token 401, eksik token 401).
 >   - **Dilekçe Yönetimi:** 18/18 test başarılı (öğrenci dilekçe oluşturma 201, hoca/öğrenci işleri oluşturma engeli 403, `/petitions/mine` izolasyonu, başka öğrencinin dilekçesine erişim engeli 403, personel listeleme 200, durum filtreleme, olmayan kayıt 404, yetkisiz durum güncelleme 403, `Beklemede` kararı 422, hoca onayı 200, tokensız erişim 401).
->   - **Toplam:** **23/23 otomatik test başarılıdır.** Miray'ın son model güncellemesi merge edildikten sonra testler yeniden çalıştırılmış ve tamamı geçmiştir.
->   - Not: Test betikleri henüz repoya eklenmemiştir.
+>   - Bu 23 test, AUTH güncellemesinden sonra yeniden çalıştırılmış ve tamamı geçmiştir. Dilekçe testlerinin `tests/` klasörüne taşınması planlanmaktadır.
 > - **Canlı Entegrasyon Testleri (Gerçek PostgreSQL & Swagger UI):**
 >   - Gerçek yerel PostgreSQL ve Swagger arayüzü (`/docs`) üzerinden uçtan uca testler **henüz tamamlanmamıştır**. Swagger testleri Miray tarafından gerçekleştirilecektir.
 
@@ -260,15 +284,19 @@ intibak-sistemi/
 │   │   ├── auth.py          # /auth/login, /auth/me
 │   │   └── petitions.py     # /petitions/* endpoint'leri
 │   ├── schemas/
-│   │   ├── auth.py          # LoginRequest, Token, UserResponse
+│   │   ├── auth.py          # LoginRequest, Token, UserResponse, LoginResponse
 │   │   └── petitions.py     # PetitionCreate, PetitionResponse, ...
 │   ├── database.py          # SQLAlchemy bağlantısı
 │   ├── models.py            # ORM modelleri ve Enum'lar
 │   └── main.py              # FastAPI uygulama giriş noktası
+├── tests/
+│   ├── conftest.py          # İzole SQLite test veritabanı ve ortak fixture'lar
+│   └── test_auth.py         # /auth/login ve /auth/me testleri
 ├── src/                     # React frontend (pages, components, services, utils)
 ├── public/
 ├── seed.py                  # Test kullanıcıları ve örnek dilekçe
-├── requirements.txt
+├── requirements.txt         # Üretim bağımlılıkları
+├── requirements-dev.txt     # Test bağımlılıkları (pytest, httpx)
 ├── package.json
 ├── .env.example
 └── README.md

@@ -29,14 +29,16 @@ Projede şimdiye kadar tamamlanan geliştirmeler ve ekip üyelerinin katkıları
 - FastAPI backend uygulama iskeletinin ve CORS konfigürasyonunun oluşturulması
 - `GET /health` sistem kontrol endpoint'inin hazırlanması
 
-### Meryem – API ve Authentication
+### Meryem – API ve Authentication & Dilekçe Yönetimi
 - API sözleşmesinin ve endpoint mimarisinin hazırlanması
 - `passlib` ve `bcrypt==3.2.2` ile şifre hashleme ve doğrulama altyapısı
 - `python-jose` ile JWT access token üretimi ve token imza doğrulaması
 - `HTTPBearer` üzerinden Bearer token ile kullanıcı kimlik doğrulama bağımlılığı (`get_current_user`)
-- `POST /auth/login` endpoint'inin JSON kabul edecek şekilde geliştirilmesi
-- `GET /auth/me` endpoint'inin şifre gizliliğini koruyan `UserResponse` modeliyle geliştirilmesi
-- FastAPI TestClient üzerinde 5/5 otomatik authentication birim test senaryolarının hazırlanması
+- `require_ogrenci`, `require_hoca` ve `require_staff` rol bazlı merkezi yetkilendirme bağımlılıkları
+- `POST /auth/login` ve `GET /auth/me` kimlik doğrulama endpoint'leri
+- Dilekçe yönetimi veri şemalarının (`PetitionCreate`, `PetitionResponse`, `PetitionStatusUpdate`) hazırlanması
+- Dilekçe oluşturma, listeleme, detay görüntüleme ve hoca onay/red endpoint'lerinin geliştirilmesi
+- Öğrenci veri gizliliği, rol kontrolleri ve dilekçe akışı için izole ortamda 15/15 otomatik test senaryolarının hazırlanması
 
 ---
 
@@ -98,11 +100,16 @@ Veritabanı yapısı `app/models.py` içinde tanımlanmış modern SQLAlchemy mo
 
 ## 📡 Mevcut API Endpoint Listesi
 
-| Metot | Endpoint | Yetki / Korumalı | Açıklama |
+| Metot | Endpoint | Yetki / Rol | Açıklama |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Açık | Sunucunun ayakta olduğunu doğrular (`status: ok`) |
 | `POST` | `/auth/login` | Açık (JSON) | E-posta ve şifre ile giriş yaparak JWT access token alır |
 | `GET` | `/auth/me` | Bearer Token | Giriş yapan kullanıcının profil bilgilerini şifresiz döndürür |
+| `POST` | `/petitions/` | `ogrenci` | Yeni intibak dilekçesi ve ders eşleştirmelerini aynı transaction'da kaydeder (Trailing slash tutarlı) |
+| `GET` | `/petitions/mine`| `ogrenci` | Öğrencinin yalnızca kendi dilekçelerini kronolojik (en yeni ilk) listeler (Kanonik endpoint) |
+| `GET` | `/petitions/` | `hoca`, `ogrenci_isleri` | Sistemdeki tüm dilekçeleri listeler (isteğe bağlı `durum` filtresiyle) |
+| `GET` | `/petitions/{id}` | Korumalı | Dilekçe detayı ve ders eşleştirmelerini döner (Öğrenci: Kendi, Personel: Tümü) |
+| `PATCH`| `/petitions/{id}/status`| `hoca` | Dilekçeyi karara bağlar (`Onaylandı`, `Reddedildi`, `Eksik Bilgi`). Beklemede için 422 döner. |
 
 - **Swagger UI Dokümantasyonu:** `http://localhost:8000/docs`
 - **ReDoc Dokümantasyonu:** `http://localhost:8000/redoc`
@@ -175,8 +182,12 @@ Sunucu `http://127.0.0.1:8000` adresinde başlayacaktır.
 ## 🧪 Test Durumu
 
 > ⚠️ **Test Durumu Bilgilendirmesi:**  
-> - **Birim ve Mantık Testleri:** Authentication modülü için FastAPI `TestClient` ve izole in-memory SQLite ortamında hazırlanan **5/5 otomatik test başarıyla geçmiştir** (Doğru login 200, Yanlış şifre 401, Geçerli token 200, Geçersiz token 401, Eksik token 401).  
-> - **Canlı Entegrasyon Testleri:** Gerçek yerel PostgreSQL servisi ve Swagger arayüzü (`/docs`) üzerinden canlı uçtan uca testler henüz tamamlanmamıştır. **Swagger testleri ekip planlaması doğrultusunda Miray tarafından gerçekleştirilecektir.**
+> - **Birim ve Mantık Testleri (İzole TestClient & SQLite Ortamı):**  
+>   - **Authentication:** FastAPI `TestClient` ve izole in-memory SQLite ortamında hazırlanan **5/5 otomatik test başarıyla geçmiştir** (Doğru login 200, Yanlış şifre 401, Geçerli token 200, Geçersiz token 401, Eksik token 401).  
+>   - **Dilekçe Yönetimi (Petitions):** Rol kontrolleri, dilekçe oluşturma, hoca onay mekanizması, kanonik `/petitions/mine` doğrulaması ve yetki izolasyonu için hazırlanan **18/18 doğrulanmış otomatik test başarıyla geçmiştir** (Giriş/token 200, öğrenci dilekçe oluşturma 201, trailing slash tutarlılığı 201, hoca dilekçe engeli 403, öğrenci işleri dilekçe engeli 403, öğrenci kendi dilekçelerini listeleme 200, başka öğrencinin listesinde gizlilik 200, başka öğrencinin dilekçe detayına erişim engeli 403, öğrencinin tümünü listeleme engeli 403, hocanın tümünü listelemesi 200, öğrenci işlerinin tümünü listelemesi 200, durum filtreleme 200, var olmayan kayıt 404, öğrencinin durum güncelleme engeli 403, öğrenci işlerinin durum güncelleme engeli 403, geçersiz 'Beklemede' durumu verme engeli 422, hocanın geçerli onayı 200, tokensız erişimler 401).  
+>   - **Toplam:** **23/23 Otomatik Test Başarılıdır.**  
+> - **Canlı Entegrasyon Testleri (Gerçek PostgreSQL & Swagger UI):**  
+>   - Gerçek yerel PostgreSQL servisi ve Swagger arayüzü (`/docs`) üzerinden canlı uçtan uca testler henüz tamamlanmamıştır. **Swagger testleri ekip planlaması doğrultusunda Miray tarafından gerçekleştirilecektir.**
 
 ---
 
@@ -185,7 +196,7 @@ Sunucu `http://127.0.0.1:8000` adresinde başlayacaktır.
 Projede kod bütünlüğünü ve kararlılığı korumak amacıyla aşağıdaki branch stratejisi uygulanmaktadır:
 - **`main`:** Canlı ve stabil ana dal. Bu dala doğrudan kod push edilmez.
 - **`backend`:** Miray'ın veritabanı, model ve temel servisleri geliştirdiği dal.
-- **`auth-test`:** Meryem'in kimlik doğrulama, API ve test geliştirmelerini yürüttüğü dal.
+- **`auth-test`:** Meryem'in kimlik doğrulama, API, dilekçe yönetimi ve test geliştirmelerini yürüttüğü dal.
 - **`frontend`:** Frontend kullanıcı arayüzü geliştirmelerinin yürütüleceği dal.
 
 Her ekip üyesi kendi branch'inde geliştirmesini tamamladıktan sonra GitHub üzerinden `main` dalına **Pull Request (PR)** açar. Diğer ekip üyelerinin kod incelemesi (Code Review) ve onayı sonrasında değişiklikler `main` dalı ile birleştirilir (Merge).
@@ -194,5 +205,5 @@ Her ekip üyesi kendi branch'inde geliştirmesini tamamladıktan sonra GitHub ü
 
 ## 📄 Proje Durumu
 
-- **Aşama:** 🟡 Backend İskeleti ve Authentication Tamamlandı / Canlı Test & Dilekçe Geliştirme Aşaması
-- **Versiyon:** 0.2.0-auth
+- **Aşama:** 🟢 Backend İskeleti, Authentication ve Dilekçe Yönetimi Tamamlandı / Canlı Test Aşaması
+- **Versiyon:** 0.3.0-petitions

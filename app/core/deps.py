@@ -4,7 +4,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import User
+from app.models import User, RolEnum
 from app.core.security import decode_access_token
 
 # auto_error=False yaparak eksik token durumunda 403 yerine 401 Unauthorized dönülmesi sağlanır
@@ -49,3 +49,33 @@ def get_current_user(
         )
 
     return user
+
+
+def require_ogrenci(current_user: User = Depends(get_current_user)) -> User:
+    """Yalnızca öğrenci rolündeki kullanıcıların erişimine izin verir."""
+    if current_user.rol != RolEnum.ogrenci:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu işlem yalnızca öğrenciler tarafından gerçekleştirilebilir.",
+        )
+    return current_user
+
+
+def require_hoca(current_user: User = Depends(get_current_user)) -> User:
+    """Yalnızca öğretim elemanı (hoca) rolündeki kullanıcıların erişimine izin verir."""
+    if current_user.rol != RolEnum.hoca:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu işlem yalnızca öğretim elemanları tarafından gerçekleştirilebilir.",
+        )
+    return current_user
+
+
+def require_staff(current_user: User = Depends(get_current_user)) -> User:
+    """Yalnızca hoca veya öğrenci işleri rolündeki personelin erişimine izin verir."""
+    if current_user.rol not in [RolEnum.hoca, RolEnum.ogrenci_isleri]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu işlem için personel yetkisi (hoca veya öğrenci işleri) gerekmektedir.",
+        )
+    return current_user

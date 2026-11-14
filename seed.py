@@ -3,35 +3,27 @@ seed.py — Geliştirme veritabanına test verileri ekler.
 
 Kullanım:
     python seed.py
-
-NOT: Tabloların önceden oluşturulmuş olması gerekir.
-     (models.Base.metadata.create_all çalıştırıldıktan sonra çalıştırın)
 """
 
 import sys
 import os
-
-# Proje kökünü Python yoluna ekle
 sys.path.insert(0, os.path.dirname(__file__))
 
-from passlib.context import CryptContext
+import bcrypt
 from app.database import SessionLocal, engine
 from app import models
 
-pwd_ctx = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-# ── Tablolar yoksa oluştur ─────────────────────────────────────────────────────
+# Tabloları oluştur (yoksa)
 models.Base.metadata.create_all(bind=engine)
 
 
 def hash_password(plain: str) -> str:
-    return pwd_ctx.hash(plain)
+    return bcrypt.hashpw(plain[:72].encode(), bcrypt.gensalt()).decode()
 
 
 def seed():
     db = SessionLocal()
     try:
-        # Daha önce eklendiyse çık
         if db.query(models.User).count() > 0:
             print("Seed zaten uygulanmış, atlanıyor.")
             return
@@ -39,76 +31,75 @@ def seed():
         # ── Test kullanıcıları ─────────────────────────────────────────────────
         ogrenci = models.User(
             ad_soyad="Ahmet Yıldız",
-            email="ahmet@ogr.ksu.edu.tr",
-            sifre_hash=hash_password("test123"),
+            email="ogrenci@ksu.edu.tr",
+            sifre_hash=hash_password("123456"),
             rol=models.RolEnum.ogrenci,
-            ogrenci_no="20110101001",
+            ogrenci_no="2022111045",
+            bolum="Bilgisayar Mühendisliği",
+            donem="2024-2025 Güz",
         )
         hoca = models.User(
-            ad_soyad="Dr. Fatma Kaya",
-            email="fatma.kaya@ksu.edu.tr",
-            sifre_hash=hash_password("test123"),
+            ad_soyad="Dr. Mehmet Kaya",
+            email="hoca@ksu.edu.tr",
+            sifre_hash=hash_password("123456"),
             rol=models.RolEnum.hoca,
+            bolum="Bilgisayar Mühendisliği",
         )
         ogrenci_isleri = models.User(
             ad_soyad="Öğrenci İşleri",
-            email="ogrenci.isleri@ksu.edu.tr",
-            sifre_hash=hash_password("test123"),
+            email="oidb@ksu.edu.tr",
+            sifre_hash=hash_password("123456"),
             rol=models.RolEnum.ogrenci_isleri,
         )
 
         db.add_all([ogrenci, hoca, ogrenci_isleri])
-        db.flush()  # id'leri al
+        db.flush()
 
-        # ── Örnek dilekçe (Fırat Üniversitesi'nden gelen öğrenci) ─────────────
+        # ── Örnek dilekçe ──────────────────────────────────────────────────────
+        from datetime import datetime
         petition = models.Petition(
             ogrenci_id=ogrenci.id,
-            geldigi_universite="Fırat Üniversitesi",
+            geldigi_universite="Gaziantep Üniversitesi",
             geldigi_bolum="Bilgisayar Mühendisliği",
             gelis_turu=models.GelisTuruEnum.yatay_gecis,
-            aciklama="2023-2024 güz döneminde aldığım dersler için intibak talep ediyorum.",
+            aciklama="Yatay geçiş öncesi aldığım derslerin intibakını talep ediyorum.",
+            telefon="05001234567",
+            adres="Kahramanmaraş, Türkiye",
+            basvuru_tarihi=datetime(2024, 9, 24),
             durum=models.DurumEnum.beklemede,
         )
         db.add(petition)
         db.flush()
 
-        # Ders eşleştirmeleri
         dersler = [
             models.PetitionCourse(
                 petition_id=petition.id,
-                kaynak_ders_kodu="BM201",
-                kaynak_ders_adi="Veri Yapıları",
-                kaynak_akts=5,
-                kaynak_not="BB",
-                hedef_ders_kodu="BLM2001",
-                hedef_ders_adi="Veri Yapıları ve Algoritmalar",
+                kaynak_ders_kodu="CENG101",
+                kaynak_ders_adi="Bilgisayar Mühendisliğine Giriş",
+                kaynak_akts=3,
+                kaynak_not="AA",
+                hedef_ders_kodu="BM101",
+                hedef_ders_adi="Bilgisayar Mühendisliğine Giriş",
+                karar=models.KararEnum.bekliyor,
             ),
             models.PetitionCourse(
                 petition_id=petition.id,
-                kaynak_ders_kodu="BM301",
-                kaynak_ders_adi="İşletim Sistemleri",
+                kaynak_ders_kodu="CENG201",
+                kaynak_ders_adi="Veri Yapıları",
                 kaynak_akts=4,
                 kaynak_not="BA",
-                hedef_ders_kodu="BLM3001",
-                hedef_ders_adi="İşletim Sistemleri",
-            ),
-            models.PetitionCourse(
-                petition_id=petition.id,
-                kaynak_ders_kodu="BM205",
-                kaynak_ders_adi="Nesne Yönelimli Programlama",
-                kaynak_akts=4,
-                kaynak_not="AA",
-                hedef_ders_kodu="BLM2003",
-                hedef_ders_adi="Nesne Tabanlı Programlama",
+                hedef_ders_kodu="BM201",
+                hedef_ders_adi="Veri Yapıları ve Algoritmalar",
+                karar=models.KararEnum.bekliyor,
             ),
         ]
         db.add_all(dersler)
-
         db.commit()
+
         print("✓ Seed tamamlandı.")
         print(f"  Kullanıcılar: {ogrenci.email}, {hoca.email}, {ogrenci_isleri.email}")
         print(f"  Dilekçe id: {petition.id} ({len(dersler)} ders)")
-        print("  Şifre (hepsi): test123")
+        print("  Şifre (hepsi): 123456")
 
     except Exception as e:
         db.rollback()

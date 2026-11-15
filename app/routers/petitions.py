@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models import Petition, PetitionCourse, User, DurumEnum, RolEnum
+from app.core.etiketler import EK_BILGI_DURUMU, EK_BILGI_ETIKETI, durum_coz
 from app.schemas.petitions import (
     PetitionCreate,
     PetitionResponse,
@@ -117,7 +118,13 @@ def get_my_petitions(
     include_in_schema=False,
 )
 def list_all_petitions(
-    durum: Optional[DurumEnum] = Query(None, description="Filtrelenmek istenen dilekçe durumu"),
+    durum: Optional[str] = Query(
+        None,
+        description=(
+            "Filtrelenmek istenen dilekçe durumu. Frontend etiketi (ör. 'Ek Bilgi İstendi') "
+            "veya enum değeri (ör. 'İade Edildi') kabul edilir."
+        ),
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_staff),
 ):
@@ -127,7 +134,11 @@ def list_all_petitions(
         .options(joinedload(Petition.dersler), joinedload(Petition.ogrenci))
     )
     if durum:
-        query = query.filter(Petition.durum == durum)
+        try:
+            durum_filtresi = durum_coz(durum)
+        except ValueError as hata:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(hata))
+        query = query.filter(Petition.durum == durum_filtresi)
 
     petitions = query.order_by(Petition.olusturma_tarihi.desc()).all()
     return petitions
@@ -171,7 +182,10 @@ def get_petition_detail(
     "/{id}/status",
     response_model=PetitionResponse,
     summary="Dilekçe Durumunu Güncelle (Yalnızca Hoca)",
-    description="Öğretim elemanının dilekçeyi onaylamasını, reddetmesini veya eksik bilgi olarak işaretlemesini sağlar.",
+    description=(
+        "Öğretim elemanının dilekçeyi onaylamasını, reddetmesini veya öğrenciden ek bilgi istemesini sağlar. "
+        f"'{EK_BILGI_ETIKETI}' kararı backend'de iade_edildi durumu olarak saklanır."
+    ),
 )
 @router.put(
     "/{id}/status",
@@ -184,7 +198,7 @@ def update_petition_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_hoca),
 ):
-    """Yalnızca hoca rolündeki personelin dilekçeyi 'Onaylandı', 'Reddedildi' veya 'Eksik Bilgi' kararına bağlamasını sağlar."""
+    """Yalnızca hoca rolündeki personelin dilekçeyi 'Onaylandı', 'Reddedildi' veya 'Ek Bilgi İstendi' kararına bağlamasını sağlar."""
     petition = (
         db.query(Petition)
         .options(joinedload(Petition.dersler), joinedload(Petition.ogrenci))
@@ -197,16 +211,20 @@ def update_petition_status(
             detail=f"{id} numaralı dilekçe bulunamadı.",
         )
 
-    # İzin verilen durumlar: Onaylandı, Reddedildi, Eksik Bilgi ('Beklemede' karar sonucu olarak verilemez)
+    # İzin verilen durumlar: Onaylandı, Reddedildi ve Ek Bilgi İstendi (backend: iade_edildi).
+    # 'Beklemede' karar sonucu olarak verilemez.
     allowed_statuses = [
         DurumEnum.onaylandi,
         DurumEnum.reddedildi,
-        DurumEnum.eksik_bilgi,
+        EK_BILGI_DURUMU,
     ]
     if update_data.durum not in allowed_statuses or update_data.durum == DurumEnum.beklemede:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Geçersiz durum güncellemesi. Karar sonucu olarak yalnızca 'Onaylandı', 'Reddedildi' veya 'Eksik Bilgi' seçilebilir. 'Beklemede' durumu bir karar sonucu değildir.",
+            detail=(
+                "Geçersiz durum güncellemesi. Karar sonucu olarak yalnızca 'Onaylandı', 'Reddedildi' "
+                f"veya '{EK_BILGI_ETIKETI}' seçilebilir. 'Beklemede' durumu bir karar sonucu değildir."
+            ),
         )
 
     petition.durum = update_data.durum

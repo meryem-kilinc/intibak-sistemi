@@ -117,8 +117,9 @@ Veritabanı yapısı `app/models.py` içinde tanımlanmış SQLAlchemy modelleri
 | `Onaylandı` | Hoca onayladı |
 | `Kısmen Onaylandı` | Bazı dersler onaylandı |
 | `Reddedildi` | Hoca reddetti |
-| `Eksik Bilgi` | Eksik belge veya bilgi nedeniyle iade |
-| `İade Edildi` | İade edildi |
+| `İade Edildi` | Hoca öğrenciden ek bilgi veya belge istedi. Backend'de `iade_edildi` olarak saklanır; **API ve frontend'de `Ek Bilgi İstendi` etiketiyle gösterilir** |
+
+Backend kodları ile frontend etiketleri arasındaki dönüşümler tek bir yerde, `app/core/etiketler.py` dosyasında yapılır. API, durumları frontend etiketleriyle döndürür; girişte frontend etiketi (`Ek Bilgi İstendi`) ve enum değeri (`İade Edildi`) kabul edilir.
 | `Komisyon Değerlendirmesi Tamamlandı` | Komisyon süreci bitti |
 | `Arşivlendi` | Arşive alındı |
 
@@ -135,7 +136,7 @@ Veritabanı yapısı `app/models.py` içinde tanımlanmış SQLAlchemy modelleri
 | `GET` | `/petitions/mine` | `ogrenci` | Öğrencinin yalnızca kendi dilekçelerini listeler (kanonik endpoint) |
 | `GET` | `/petitions/` | `hoca`, `ogrenci_isleri` | Tüm dilekçeleri listeler (isteğe bağlı `durum` filtresiyle) |
 | `GET` | `/petitions/{id}` | Korumalı | Dilekçe detayı (öğrenci: yalnızca kendi, personel: tümü) |
-| `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi karara bağlar (`Onaylandı`, `Reddedildi`, `Eksik Bilgi`). `Beklemede` için 422 döner. |
+| `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi karara bağlar (`Onaylandı`, `Reddedildi`, `Ek Bilgi İstendi`). `Ek Bilgi İstendi` backend'de `iade_edildi` olarak saklanır. `Beklemede` için 422 döner. |
 
 - **Swagger UI Dokümantasyonu:** `http://localhost:8000/docs`
 - **ReDoc Dokümantasyonu:** `http://localhost:8000/redoc`
@@ -279,7 +280,8 @@ intibak-sistemi/
 ├── app/
 │   ├── core/
 │   │   ├── security.py      # Şifre doğrulama, JWT üretimi
-│   │   └── deps.py          # get_current_user, rol tabanlı bağımlılıklar
+│   │   ├── deps.py          # get_current_user, rol tabanlı bağımlılıklar
+│   │   └── etiketler.py     # Backend kodu ↔ frontend etiketi dönüşümleri
 │   ├── routers/
 │   │   ├── auth.py          # /auth/login, /auth/me
 │   │   └── petitions.py     # /petitions/* endpoint'leri

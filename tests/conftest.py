@@ -50,6 +50,32 @@ TEST_KULLANICILARI = {
         email="oidb@ksu.edu.tr",
         rol=models.RolEnum.ogrenci_isleri,
     ),
+    # Sahiplik kontrolleri için ikinci öğrenci
+    "ogrenci2": dict(
+        ad_soyad="Elif Şahin",
+        email="ogrenci2@ksu.edu.tr",
+        rol=models.RolEnum.ogrenci,
+        ogrenci_no="2024111003",
+        bolum="Bilgisayar Mühendisliği",
+        donem="2024-2025 Güz",
+    ),
+}
+
+ORNEK_DILEKCE = {
+    "geldigi_universite": "Gaziantep Üniversitesi",
+    "geldigi_bolum": "Bilgisayar Mühendisliği",
+    "gelis_turu": "yatay_gecis",
+    "aciklama": "Derslerimin intibakını talep ediyorum.",
+    "dersler": [
+        {
+            "kaynak_ders_kodu": "CENG101",
+            "kaynak_ders_adi": "Bilgisayar Mühendisliğine Giriş",
+            "kaynak_akts": 3,
+            "kaynak_not": "AA",
+            "hedef_ders_kodu": "BM101",
+            "hedef_ders_adi": "Bilgisayar Mühendisliğine Giriş",
+        }
+    ],
 }
 
 
@@ -99,3 +125,26 @@ def login(client):
         return client.post("/auth/login", json={"email": email, "sifre": sifre})
 
     return _login
+
+
+@pytest.fixture()
+def yetki(login):
+    """Rol anahtarına göre Authorization başlığı döndüren yardımcı (ör. yetki("hoca"))."""
+
+    def _yetki(anahtar):
+        token = login(TEST_KULLANICILARI[anahtar]["email"]).json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    return _yetki
+
+
+@pytest.fixture()
+def dilekce_olustur(client, yetki):
+    """Verilen öğrenci adına API üzerinden dilekçe oluşturup yanıt JSON'unu döndüren yardımcı."""
+
+    def _olustur(ogrenci="ogrenci"):
+        res = client.post("/petitions/", json=ORNEK_DILEKCE, headers=yetki(ogrenci))
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    return _olustur

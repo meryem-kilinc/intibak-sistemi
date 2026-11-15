@@ -1,9 +1,10 @@
 from datetime import datetime
 from typing import List, Optional
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 from app.models import GelisTuruEnum, DurumEnum
 from app.schemas.auth import UserResponse
+from app.core.etiketler import EK_BILGI_ETIKETI, durum_coz, durum_etiketi
 
 
 # ── Ders Eşleştirme Şemaları ──────────────────────────────────────────────────
@@ -40,18 +41,26 @@ class PetitionCreate(BaseModel):
 
 
 class PetitionStatusUpdate(BaseModel):
-    """Dilekçe durum güncelleme istek gövdesi (Beklemede bir karar sonucu olamaz)."""
-    durum: DurumEnum
+    """Dilekçe durum güncelleme istek gövdesi (Beklemede bir karar sonucu olamaz).
+
+    `durum` frontend etiketiyle ("Ek Bilgi İstendi") veya enum değeriyle ("İade Edildi") gönderilebilir.
+    """
+    durum: DurumEnum = Field(
+        ...,
+        description="Karar: 'Onaylandı', 'Reddedildi' veya 'Ek Bilgi İstendi' (backend'de iade_edildi).",
+    )
     hoca_notu: Optional[str] = None
 
-    @field_validator("durum")
+    @field_validator("durum", mode="before")
     @classmethod
-    def validate_durum(cls, v: DurumEnum) -> DurumEnum:
-        if v == DurumEnum.beklemede:
+    def validate_durum(cls, v):
+        durum = durum_coz(v)
+        if durum == DurumEnum.beklemede:
             raise ValueError(
-                "Beklemede durumu bir karar sonucu olarak verilemez. Yalnızca 'Onaylandı', 'Reddedildi' veya 'Eksik Bilgi' kararları seçilebilir."
+                "Beklemede durumu bir karar sonucu olarak verilemez. "
+                f"Yalnızca 'Onaylandı', 'Reddedildi' veya '{EK_BILGI_ETIKETI}' kararları seçilebilir."
             )
-        return v
+        return durum
 
 
 class PetitionResponse(BaseModel):
@@ -70,3 +79,8 @@ class PetitionResponse(BaseModel):
     ogrenci: Optional[UserResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_serializer("durum")
+    def _durum_etiketi(self, durum: DurumEnum) -> str:
+        """Durum, frontend'in kullandığı etiketle döner (iade_edildi -> 'Ek Bilgi İstendi')."""
+        return durum_etiketi(durum)

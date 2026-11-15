@@ -1,18 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getMevcutKullanici } from '../../services/auth'
-import { dilekceEkle } from '../../services/dilekce'
-import { mockUsers } from '../../data/mockData'
+import { belgeyiYukle, createDilekce, GELIS_TURLERI } from '../../services/petition'
+import { hataMesaji } from '../../utils/hata'
 import PanelLayout from '../../components/layout/PanelLayout'
 
-const gelisTurleri = [
-  'Yatay geçiş (kurumlar arası)',
-  'Yatay geçiş (ek madde-1, merkezi puan)',
-  'Dikey geçiş',
-  'OHAL özel öğrenci (6 Şubat)',
-  'Özel öğrenci',
-  'Yeniden kayıt / af',
-]
+// Backend GelisTuruEnum değerleri: formda label gösterilir, API'ye value gönderilir.
+const gelisTurleri = GELIS_TURLERI
 
 const harfNotlari = ['AA', 'BA', 'BB', 'CB', 'CC', 'DC', 'DD', 'FD', 'FF', 'G']
 
@@ -150,11 +144,12 @@ function Etiket({ htmlFor, children, zorunlu = true }) {
 }
 
 export default function DilekceForm() {
-  const oturum = getMevcutKullanici()
-  // Ad soyad ve öğrenci no mockData'dan okunur; bulunamazsa oturumdaki kopya kullanılır.
-  const kullanici = Object.values(mockUsers).find((u) => u.id === oturum?.id) ?? oturum
+  // Ad soyad ve öğrenci no, girişte backend'den alınan oturum bilgisinden okunur.
+  const kullanici = getMevcutKullanici()
   const navigate = useNavigate()
 
+  // NOT: telefon, adres ve basvuru_tarihi backend şemasında (PetitionCreate) YOK.
+  // Formda gösterilir ve doğrulanır ama API'ye gönderilmez.
   const [form, setForm] = useState({
     telefon: '',
     adres: '',
@@ -173,6 +168,8 @@ export default function DilekceForm() {
   // Şu an yazılmakta olan alanlar: { [alanId]: true }. Bu alanların hatası alandan çıkılana kadar gizlenir.
   const [yaziliyor, setYaziliyor] = useState({})
   const [onayAcik, setOnayAcik] = useState(false)
+  const [gonderiliyor, setGonderiliyor] = useState(false)
+  const [sunucuHatasi, setSunucuHatasi] = useState('')
   const hayirButonu = useRef(null)
 
   // Tüm alanları kontrol eder. Anahtarlar ilgili alanın DOM id'sidir ve ekrandaki sırayla eklenir.
@@ -226,16 +223,16 @@ export default function DilekceForm() {
   useEffect(() => {
     if (!onayAcik) return
     hayirButonu.current?.focus()
-    const tusDinle = (e) => e.key === 'Escape' && setOnayAcik(false)
+    const tusDinle = (e) => e.key === 'Escape' && !gonderiliyor && setOnayAcik(false)
     window.addEventListener('keydown', tusDinle)
     return () => window.removeEventListener('keydown', tusDinle)
-  }, [onayAcik])
+  }, [onayAcik, gonderiliyor])
 
-  // Mock upload: dosya sunucuya gönderilmez, yalnızca adı ve boyutu tutulur.
+  // Seçilen dosya burada tutulur; dilekçe oluşturulduktan sonra POST /petitions/{id}/documents ile yüklenir.
   const handleDosyaSec = (anahtar, e) => {
     const dosya = e.target.files?.[0]
     if (!dosya) return
-    setBelgeler({ ...belgeler, [anahtar]: { ad: dosya.name, boyut: dosya.size } })
+    setBelgeler({ ...belgeler, [anahtar]: { ad: dosya.name, boyut: dosya.size, dosya } })
     dokun(`belge-${anahtar}`)
     e.target.value = ''
   }
@@ -289,30 +286,54 @@ export default function DilekceForm() {
       return
     }
 
+    setSunucuHatasi('')
     setOnayAcik(true)
   }
 
-  const dilekceyiGonder = () => {
-    const bugun = bugununTarihi()
+  // 1) POST /petitions/ ile dilekçe oluşturulur (telefon, adres, basvuru_tarihi gönderilmez).
+  // 2) Dönen id ile iki belge POST /petitions/{id}/documents'a yüklenir (dilekçe "Beklemede" durumundadır).
+  const dilekceyiGonder = async () => {
+    if (gonderiliyor) return
+    setGonderiliyor(true)
+    setSunucuHatasi('')
 
-    dilekceEkle({
-      id: Date.now(),
-      ogrenci_id: kullanici?.id,
-      ogrenci_ad: kullanici?.ad_soyad,
-      ogrenci_no: kullanici?.ogrenci_no,
-      bolum: kullanici?.bolum,
-      ...form,
-      belgeler: {
-        transkript: belgeler.transkript.ad,
-        ders_icerikleri: belgeler.ders_icerikleri.ad,
-      },
-      beyan_onayi: true,
-      durum: 'Beklemede',
-      hoca_notu: '',
-      olusturma_tarihi: bugun,
-      guncelleme_tarihi: bugun,
-      dersler: dersler.map((d, i) => ({ ...d, id: i + 1 })),
-    })
+    let yeni
+    try {
+      yeni = await createDilekce({
+        geldigi_universite: form.geldigi_universite.trim(),
+        geldigi_bolum: form.geldigi_bolum.trim(),
+        gelis_turu: form.gelis_turu,
+        aciklama: form.aciklama.trim(),
+        dersler: dersler.map((d) => ({
+          kaynak_ders_kodu: d.kaynak_ders_kodu.trim(),
+          kaynak_ders_adi: d.kaynak_ders_adi.trim(),
+          kaynak_not: d.kaynak_not,
+          hedef_ders_kodu: d.hedef_ders_kodu.trim(),
+          hedef_ders_adi: d.hedef_ders_adi.trim(),
+        })),
+      })
+    } catch (error) {
+      setSunucuHatasi(hataMesaji(error, 'Dilekçe gönderilemedi.'))
+      setGonderiliyor(false)
+      return
+    }
+
+    const yuklenemeyenler = []
+    for (const { anahtar, baslik } of belgeTurleri) {
+      try {
+        await belgeyiYukle(yeni.id, anahtar, belgeler[anahtar].dosya)
+      } catch (error) {
+        yuklenemeyenler.push(`${baslik}: ${hataMesaji(error, 'yüklenemedi')}`)
+      }
+    }
+
+    if (yuklenemeyenler.length > 0) {
+      // Dilekçe oluştu ama bazı belgeler yüklenemedi: öğrenci detay sayfasından tekrar yükleyebilir.
+      navigate(`/ogrenci/dilekce/${yeni.id}`, {
+        state: { uyari: `Dilekçeniz oluşturuldu ancak bazı belgeler yüklenemedi. Lütfen aşağıdan tekrar yükleyin. (${yuklenemeyenler.join(' · ')})` },
+      })
+      return
+    }
 
     navigate('/ogrenci')
   }
@@ -386,6 +407,10 @@ export default function DilekceForm() {
           <p className="text-xs text-gray-400 mt-3">
             Ad soyad ve öğrenci numarası sistemdeki kaydınızdan otomatik olarak alınmıştır.
           </p>
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2">
+            Not: Telefon, adres ve başvuru tarihi şu an sunucuya kaydedilmemektedir; yalnızca form üzerinde
+            gösterilir. Başvuru tarihi olarak dilekçenin sisteme gönderildiği tarih esas alınır.
+          </p>
         </div>
 
         {/* Geldiği Kurum */}
@@ -412,7 +437,7 @@ export default function DilekceForm() {
                 value={form.gelis_turu} onChange={handleFormChange} className={inputClass(hatalar.gelis_turu)}>
                 <option value="">Seçiniz</option>
                 {gelisTurleri.map((t) => (
-                  <option key={t} value={t}>{t}</option>
+                  <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
               </select>
               <HataMesaji id="gelis_turu" mesaj={hatalar.gelis_turu} />
@@ -530,7 +555,7 @@ export default function DilekceForm() {
                     <div className="flex items-center justify-between gap-3 border border-[#1a3a6b]/30 bg-[#1a3a6b]/5 rounded-lg px-3 py-3">
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-[#1a3a6b] truncate">📄 {dosya.ad}</p>
-                        <p className="text-xs text-gray-500">{dosyaBoyutu(dosya.boyut)} · Yüklendi</p>
+                        <p className="text-xs text-gray-500">{dosyaBoyutu(dosya.boyut)} · Gönderimde yüklenecek</p>
                       </div>
                       <button type="button" onClick={() => dosyaKaldir(anahtar)}
                         className="text-xs text-red-600 hover:underline shrink-0">
@@ -594,7 +619,7 @@ export default function DilekceForm() {
       {/* Son Onay Modalı */}
       {onayAcik && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
-          onClick={() => setOnayAcik(false)}>
+          onClick={() => !gonderiliyor && setOnayAcik(false)}>
           <div role="dialog" aria-modal="true" aria-labelledby="onay-baslik" aria-describedby="onay-aciklama"
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
@@ -609,15 +634,20 @@ export default function DilekceForm() {
                 {dersler.length} ders için intibak talebi gönderilecek. Gönderdikten sonra dilekçe
                 değerlendirmeye alınır.
               </p>
+              {sunucuHatasi && (
+                <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-3">
+                  {sunucuHatasi}
+                </p>
+              )}
             </div>
             <div className="flex justify-end gap-3 px-5 pb-5">
-              <button ref={hayirButonu} type="button" onClick={() => setOnayAcik(false)}
-                className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 border border-gray-300 hover:bg-gray-100 transition">
+              <button ref={hayirButonu} type="button" onClick={() => setOnayAcik(false)} disabled={gonderiliyor}
+                className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 border border-gray-300 hover:bg-gray-100 transition disabled:opacity-50">
                 Hayır
               </button>
-              <button type="button" onClick={dilekceyiGonder}
-                className="bg-[#1a3a6b] text-white px-5 py-2 rounded-lg text-sm font-medium hover:bg-[#15306b] transition">
-                Evet, Gönder
+              <button type="button" onClick={dilekceyiGonder} disabled={gonderiliyor}
+                className="bg-[#1a3a6b] text-white px-5 py-2 rounded-lg text-sm font-medium hover:bg-[#15306b] transition disabled:opacity-60 disabled:cursor-wait">
+                {gonderiliyor ? 'Gönderiliyor…' : sunucuHatasi ? 'Tekrar Dene' : 'Evet, Gönder'}
               </button>
             </div>
           </div>

@@ -23,9 +23,13 @@ export default function Login() {
   const [email, setEmail] = useState('')
   const [sifre, setSifre] = useState('')
   const [hata, setHata] = useState('')
+  const [yukleniyor, setYukleniyor] = useState(false)
 
-  const girisYap = (eposta, parola) => {
-    const sonuc = login(eposta, parola)
+  const girisYap = async (eposta, parola) => {
+    setHata('')
+    setYukleniyor(true)
+    const sonuc = await login(eposta, parola)
+    setYukleniyor(false)
     if (sonuc.basarili) {
       navigate(rolSayfalari[sonuc.kullanici.rol] ?? '/giris')
     } else {
@@ -35,7 +39,6 @@ export default function Login() {
 
   const handleGiris = (e) => {
     e.preventDefault()
-    setHata('')
     girisYap(email, sifre)
   }
 
@@ -106,9 +109,9 @@ export default function Login() {
             )}
 
             <button
-              type="submit"
-              className="w-full bg-[#1a3a6b] text-white py-2.5 rounded-lg font-semibold hover:bg-[#15306b] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#1a3a6b] transition">
-              Giriş Yap
+              type="submit" disabled={yukleniyor}
+              className="w-full bg-[#1a3a6b] text-white py-2.5 rounded-lg font-semibold hover:bg-[#15306b] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#1a3a6b] transition disabled:opacity-60 disabled:cursor-wait">
+              {yukleniyor ? 'Giriş yapılıyor…' : 'Giriş Yap'}
             </button>
           </form>
 
@@ -117,7 +120,7 @@ export default function Login() {
             <p className="text-xs text-gray-400 text-center mb-3 uppercase tracking-wider">Demo Girişi</p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {demoHesaplar.map(({ rol, etiket, email: e, sifre: s }) => (
-                <button key={rol} type="button" onClick={() => girisYap(e, s)}
+                <button key={rol} type="button" disabled={yukleniyor} onClick={() => girisYap(e, s)}
                   className="text-xs font-medium border border-gray-300 text-gray-700 py-2 rounded-lg hover:border-[#1a3a6b] hover:text-[#1a3a6b] hover:bg-[#1a3a6b]/5 transition">
                   {etiket}
                 </button>

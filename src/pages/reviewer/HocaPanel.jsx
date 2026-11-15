@@ -1,32 +1,33 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import IntibakFormuPDF from './IntibakFormuPDF'
-import { mockUsers } from '../../data/mockData'
 import { basligiDegistirerekYazdir } from '../../utils/yazdir'
 import PanelLayout from '../../components/layout/PanelLayout'
 import BolumBasligi from '../../components/ui/BolumBasligi'
 import DurumEtiketi from '../../components/ui/DurumEtiketi'
+import { HataKutusu, Yukleniyor } from '../../components/ui/YuklemeDurumu'
 import { getMevcutKullanici } from '../../services/auth'
-import { getDilekceler } from '../../services/dilekce'
+import { getTumDilekceleri } from '../../services/petition'
+import { hataMesaji } from '../../utils/hata'
 import { tarihFormatla } from '../../utils/tarih'
 
+// Her filtre, GET /petitions/?durum=... ile sorgulanacak durum(lar)a karşılık gelir.
+// Backend tek seferde tek durum filtreler; birden çok durumlu filtrelerde istekler paralel atılıp birleştirilir.
 // "İnceleniyor" = değerlendirmesi süren (öğrenciden ek bilgi beklenenler dahil)
 // "Tamamlanan"  = değerlendirmesi kesinleşmiş başvurular
 const filtreler = [
-  { anahtar: 'tumu', etiket: 'Tümü', uygun: () => true },
-  { anahtar: 'beklemede', etiket: 'Beklemede', uygun: (d) => d.durum === 'Beklemede' },
-  { anahtar: 'inceleniyor', etiket: 'İnceleniyor', uygun: (d) => ['İnceleniyor', 'Ek Bilgi İstendi'].includes(d.durum) },
-  { anahtar: 'tamamlanan', etiket: 'Tamamlanan', uygun: (d) => ['Onaylandı', 'Kısmen Onaylandı', 'Reddedildi'].includes(d.durum) },
+  { anahtar: 'tumu', etiket: 'Tümü', durumlar: [null] },
+  { anahtar: 'beklemede', etiket: 'Beklemede', durumlar: ['Beklemede'] },
+  { anahtar: 'inceleniyor', etiket: 'İnceleniyor', durumlar: ['İnceleniyor', 'Ek Bilgi İstendi'] },
+  { anahtar: 'tamamlanan', etiket: 'Tamamlanan', durumlar: ['Onaylandı', 'Kısmen Onaylandı', 'Reddedildi'] },
 ]
 
-const gonderimTarihi = (d) => d.basvuru_tarihi || d.olusturma_tarihi || ''
+const gonderimTarihi = (d) => d.olusturma_tarihi || ''
 
 // Onaylı belge (intibak formu) yalnızca değerlendirmesi kesinleşmiş ve en az bir dersi onaylanmış başvurularda var
 const onayliBelgeVar = (d) =>
-  d.degerlendirme?.durum === 'kesin' && ['Onaylandı', 'Kısmen Onaylandı'].includes(d.durum)
-
-const hocaAdi = (id) => Object.values(mockUsers).find((u) => u.id === id)?.ad_soyad ?? ''
+  d.degerlendirme_durumu === 'kesin' && ['Onaylandı', 'Kısmen Onaylandı'].includes(d.durum)
 
 function Bilgi({ etiket, children, className = '' }) {
   return (
@@ -42,20 +43,48 @@ export default function HocaPanel() {
   const navigate = useNavigate()
   const [aktifFiltre, setAktifFiltre] = useState('tumu')
   const [yazdirilacak, setYazdirilacak] = useState(null)
+  const [gorunen, setGorunen] = useState([])
+  const [yukleniyor, setYukleniyor] = useState(true)
+  const [hata, setHata] = useState('')
+  const [yenile, setYenile] = useState(0)
+
+  const filtre = filtreler.find((f) => f.anahtar === aktifFiltre)
+
+  // Durum filtresi değiştikçe liste API'den yeniden çekilir
+  useEffect(() => {
+    let iptal = false
+    const { durumlar } = filtreler.find((f) => f.anahtar === aktifFiltre)
+    Promise.all(durumlar.map((durum) => getTumDilekceleri(durum)))
+      .then((sonuclar) => {
+        if (iptal) return
+        const liste = sonuclar.flat().sort((a, b) => gonderimTarihi(b).localeCompare(gonderimTarihi(a)))
+        setGorunen(liste)
+        setHata('')
+      })
+      .catch((e) => !iptal && setHata(hataMesaji(e, 'Başvurular yüklenemedi.')))
+      .finally(() => !iptal && setYukleniyor(false))
+    return () => { iptal = true }
+  }, [aktifFiltre, yenile])
+
+  const filtreSec = (anahtar) => {
+    if (anahtar === aktifFiltre) return
+    setYukleniyor(true)
+    setAktifFiltre(anahtar)
+  }
+
+  const tekrarDene = () => {
+    setYukleniyor(true)
+    setYenile((n) => n + 1)
+  }
 
   const onayliBelgeyiGoster = (dilekce) => {
     // flushSync: form DOM'a hemen yazılsın ki print() doğru başvuruyu bassın
     flushSync(() => setYazdirilacak(dilekce))
-    basligiDegistirerekYazdir(`Intibak_Formu_${dilekce.ogrenci_no ?? dilekce.id}`)
+    basligiDegistirerekYazdir(`Intibak_Formu_${dilekce.ogrenci_no || dilekce.id}`)
   }
 
-  // Yalnızca bu öğretim elemanına atanmış başvurular, en yeni en üstte
-  const atananlar = getDilekceler()
-    .filter((d) => kullanici && d.atanan_hoca_id === kullanici.id)
-    .sort((a, b) => gonderimTarihi(b).localeCompare(gonderimTarihi(a)))
-
-  const filtre = filtreler.find((f) => f.anahtar === aktifFiltre)
-  const gorunen = atananlar.filter(filtre.uygun)
+  // Değerlendiren öğretim elemanının adı API'de yok; oturumdaki hoca değerlendirdiyse onun adı yazılır.
+  const hazirlayanAdi = (d) => (d.degerlendiren_id === kullanici?.id ? kullanici?.ad_soyad : '') ?? ''
 
   // IntibakFormuPDF, PanelLayout'un DIŞINDA olmalı (PanelLayout yazdırmada gizlenir)
   return (
@@ -63,39 +92,43 @@ export default function HocaPanel() {
     <PanelLayout sayfaBasligi="Öğretim Elemanı Paneli">
       <BolumBasligi
         no={1}
-        baslik="Bana Atanan Başvurular"
-        aciklama="Değerlendirmeniz için size atanan intibak başvuruları"
+        baslik="İntibak Başvuruları"
+        aciklama="Değerlendirmenizi bekleyen ve değerlendirdiğiniz intibak başvuruları"
       />
 
       {/* Durum filtresi */}
       <div role="tablist" aria-label="Durum filtresi" className="flex flex-wrap gap-2 mb-5">
         {filtreler.map((f) => {
           const aktif = f.anahtar === aktifFiltre
-          const sayi = atananlar.filter(f.uygun).length
           return (
             <button key={f.anahtar} role="tab" aria-selected={aktif}
-              onClick={() => setAktifFiltre(f.anahtar)}
+              onClick={() => filtreSec(f.anahtar)}
               className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-semibold border transition ${
                 aktif
                   ? 'bg-[#1a3a6b] border-[#1a3a6b] text-white shadow-sm'
                   : 'bg-white border-slate-300 text-slate-600 hover:border-[#1a3a6b] hover:text-[#1a3a6b]'
               }`}>
               {f.etiket}
-              <span className={`text-xs px-1.5 min-w-5 text-center rounded-full ${
-                aktif ? 'bg-white/20' : 'bg-slate-100 text-slate-500'
-              }`}>
-                {sayi}
-              </span>
+              {/* Sayı yalnızca aktif filtrede bilinir (her filtre ayrı istekle çekilir) */}
+              {aktif && !yukleniyor && !hata && (
+                <span className="text-xs px-1.5 min-w-5 text-center rounded-full bg-white/20">
+                  {gorunen.length}
+                </span>
+              )}
             </button>
           )
         })}
       </div>
 
       {/* Liste */}
-      {gorunen.length === 0 ? (
+      {yukleniyor ? (
+        <Yukleniyor mesaj="Başvurular yükleniyor…" />
+      ) : hata ? (
+        <HataKutusu mesaj={hata} onTekrarDene={tekrarDene} />
+      ) : gorunen.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-dashed border-slate-300 p-10 text-center text-slate-500">
-          {atananlar.length === 0
-            ? 'Henüz atanmış başvuru bulunmuyor.'
+          {aktifFiltre === 'tumu'
+            ? 'Henüz başvuru bulunmuyor.'
             : `"${filtre.etiket}" durumunda başvuru bulunmuyor.`}
         </div>
       ) : (
@@ -138,7 +171,7 @@ export default function HocaPanel() {
     </PanelLayout>
 
     {yazdirilacak && (
-      <IntibakFormuPDF dilekce={yazdirilacak} hazirlayan={hocaAdi(yazdirilacak.atanan_hoca_id)} />
+      <IntibakFormuPDF dilekce={yazdirilacak} hazirlayan={hazirlayanAdi(yazdirilacak)} />
     )}
     </>
   )

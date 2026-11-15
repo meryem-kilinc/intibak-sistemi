@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import PanelLayout from '../../components/layout/PanelLayout'
+import BelgeListesi from '../../components/ui/BelgeListesi'
 import BolumBasligi from '../../components/ui/BolumBasligi'
 import DurumEtiketi from '../../components/ui/DurumEtiketi'
 import KararEtiketi from '../../components/ui/KararEtiketi'
+import { HataKutusu, Yukleniyor } from '../../components/ui/YuklemeDurumu'
 import { getMevcutKullanici } from '../../services/auth'
-import { dilekceGuncelle, getDilekce } from '../../services/dilekce'
+import { degerlendirme, getDilekceVeBelgeler, incelemeyeAl, uyarla } from '../../services/petition'
+import { hataMesaji } from '../../utils/hata'
 import { tarihFormatla } from '../../utils/tarih'
 import { basligiDegistirerekYazdir } from '../../utils/yazdir'
-import { mockUsers } from '../../data/mockData'
 import IntibakFormuPDF from './IntibakFormuPDF'
 
 // ---------- Karar tanımları ----------
@@ -36,12 +38,6 @@ const KARARLAR = {
 const SINIFLAR = [1, 2, 3, 4]
 
 const gerekceGerekli = (karar) => karar === 'uygun_degil' || karar === 'ek_belge'
-
-const bugununTarihi = () => {
-  const t = new Date()
-  const iki = (n) => String(n).padStart(2, '0')
-  return `${t.getFullYear()}-${iki(t.getMonth() + 1)}-${iki(t.getDate())}`
-}
 
 // Kesinleştirme sonrası başvurunun alacağı durum
 const sonucDurumu = ({ uygun, toplam }) => {
@@ -77,39 +73,84 @@ function OzetKutusu({ etiket, sayi, renk }) {
   )
 }
 
-function Mesaj({ children }) {
+function GeriButonu() {
   const navigate = useNavigate()
   return (
-    <PanelLayout sayfaBasligi="Başvuru Değerlendirme">
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-10 text-center">
-        <p className="text-slate-600">{children}</p>
-        <button onClick={() => navigate('/hoca')}
-          className="mt-4 text-sm font-semibold text-[#1a3a6b] hover:underline">
-          ← Başvurulara dön
-        </button>
-      </div>
-    </PanelLayout>
+    <button onClick={() => navigate('/hoca')}
+      className="text-sm bg-white/10 hover:bg-white/20 border border-white/30 px-3 py-1.5 rounded-lg font-medium transition">
+      ← Başvurulara Dön
+    </button>
   )
 }
 
+// İncelemeye alınabilir: henüz kimse açmamış, arşivlenmemiş, değerlendirmesi kesinleşmemiş başvuru
+const incelemeyeAlinabilir = (d) =>
+  d.durum === 'Beklemede' && !d.arsivlendi && d.degerlendirme_durumu !== 'kesin'
+
 // ---------- Sayfa ----------
+// Dilekçe ve belgeleri API'den çeker. Başvuru "Beklemede" ise açılır açılmaz incelemeye alınır
+// (PATCH /petitions/{id}/status). Ardından değerlendirme formu yüklenen veriyle başlatılır.
 export default function DilekceDetay() {
   const { id } = useParams()
-  const navigate = useNavigate()
+  const [veri, setVeri] = useState(null) // { dilekce, uyari }
+  const [hata, setHata] = useState('')
+  const [yenile, setYenile] = useState(0)
+
+  useEffect(() => {
+    let iptal = false
+    const yukle = async () => {
+      try {
+        let d = await getDilekceVeBelgeler(id)
+        let uyari = null
+        if (incelemeyeAlinabilir(d)) {
+          try {
+            d = uyarla(await incelemeyeAl(d.id), d.belgeListesi)
+          } catch (e) {
+            // İncelemeye alınamasa da değerlendirme yapılabilir (ilk taslak kaydı durumu zaten İnceleniyor yapar)
+            uyari = { tur: 'uyari', mesaj: `Başvuru incelemeye alınamadı: ${hataMesaji(e)}` }
+          }
+        }
+        if (!iptal) {
+          setVeri({ dilekce: d, uyari })
+          setHata('')
+        }
+      } catch (e) {
+        if (!iptal) setHata(hataMesaji(e, 'Başvuru yüklenemedi.'))
+      }
+    }
+    yukle()
+    return () => { iptal = true }
+  }, [id, yenile])
+
+  if (!veri) {
+    return (
+      <PanelLayout sayfaBasligi="Başvuru Değerlendirme" aksiyon={<GeriButonu />}>
+        {hata
+          ? <HataKutusu mesaj={hata} onTekrarDene={() => { setHata(''); setYenile((n) => n + 1) }} />
+          : <Yukleniyor mesaj="Başvuru yükleniyor…" />}
+      </PanelLayout>
+    )
+  }
+
+  return <DegerlendirmeFormu key={veri.dilekce.id} baslangic={veri.dilekce} ilkBildirim={veri.uyari} />
+}
+
+function DegerlendirmeFormu({ baslangic, ilkBildirim }) {
   const kullanici = getMevcutKullanici()
 
-  const [dilekce, setDilekce] = useState(() => getDilekce(id))
-  const [kararlar, setKararlar] = useState(() => baslangicKararlari(dilekce))
-  const [sinif, setSinif] = useState(() => dilekce?.degerlendirme?.sinif ?? null)
+  const [dilekce, setDilekce] = useState(baslangic)
+  const [kararlar, setKararlar] = useState(() => baslangicKararlari(baslangic))
+  const [sinif, setSinif] = useState(() => baslangic.degerlendirme?.sinif ?? null)
   const [gerekceDokunulan, setGerekceDokunulan] = useState({})
   const [onayAcik, setOnayAcik] = useState(false)
-  const [bildirim, setBildirim] = useState(null) // { tur: 'basari' | 'uyari', mesaj }
+  const [bildirim, setBildirim] = useState(ilkBildirim) // { tur: 'basari' | 'uyari', mesaj }
+  const [islemde, setIslemde] = useState(null) // 'taslak' | 'ek_bilgi' | 'kesinlestir'
   const iptalButonu = useRef(null)
 
-  // Bildirim 4 sn sonra kaybolur
+  // Başarı bildirimi 4 sn, uyarı/hata 8 sn sonra kaybolur
   useEffect(() => {
     if (!bildirim) return
-    const zamanlayici = setTimeout(() => setBildirim(null), 4000)
+    const zamanlayici = setTimeout(() => setBildirim(null), bildirim.tur === 'basari' ? 4000 : 8000)
     return () => clearTimeout(zamanlayici)
   }, [bildirim])
 
@@ -122,19 +163,16 @@ export default function DilekceDetay() {
     return () => window.removeEventListener('keydown', tus)
   }, [onayAcik])
 
-  if (!dilekce) return <Mesaj>Başvuru bulunamadı.</Mesaj>
-  if (!kullanici || dilekce.atanan_hoca_id !== kullanici.id) {
-    return <Mesaj>Bu başvuru size atanmamış. Yalnızca size atanan başvuruları görüntüleyebilirsiniz.</Mesaj>
-  }
-
-  const saltOkunur = dilekce.degerlendirme?.durum === 'kesin'
+  // Arşivlenmiş veya kesinleşmiş başvuru değiştirilemez (backend 409 döner)
+  const saltOkunur = dilekce.degerlendirme_durumu === 'kesin' || dilekce.arsivlendi
   const dersler = dilekce.dersler ?? []
-  // Formdaki "Hazırlayan": başvurunun atandığı öğretim elemanı (mockData)
+  // Formdaki "Hazırlayan": değerlendiren öğretim elemanı. API yalnızca degerlendiren_id döner;
+  // oturumdaki hoca değerlendirdiyse onun adı kullanılır.
   const hazirlayanAdi =
-    Object.values(mockUsers).find((u) => u.id === dilekce.atanan_hoca_id)?.ad_soyad ?? kullanici.ad_soyad
+    !dilekce.degerlendiren_id || dilekce.degerlendiren_id === kullanici?.id ? kullanici?.ad_soyad ?? '' : ''
 
   const intibakFormunuYazdir = () =>
-    basligiDegistirerekYazdir(`Intibak_Formu_${dilekce.ogrenci_no ?? dilekce.id}`)
+    basligiDegistirerekYazdir(`Intibak_Formu_${dilekce.ogrenci_no || dilekce.id}`)
 
   // ---------- Hesaplamalar ----------
   const sayilar = {
@@ -149,18 +187,22 @@ export default function DilekceDetay() {
     const k = kararlar[d.id]
     return gerekceGerekli(k?.karar) && !k.gerekce.trim()
   })
-  const kesinlestirilebilir = sinif !== null && sayilar.bekleyen === 0 && eksikGerekceler.length === 0
+  // Backend kesinleştirmede iki zorunlu belgeyi de arar (yoksa 422 döner)
+  const eksikBelge = !dilekce.belgeler?.transkript || !dilekce.belgeler?.ders_icerikleri
+  const kesinlestirilebilir =
+    sinif !== null && sayilar.bekleyen === 0 && eksikGerekceler.length === 0 && !eksikBelge
   const ekBilgiIstenebilir = sayilar.ekBelge > 0 && eksikGerekceler.length === 0
 
   const engelNedeni = [
     sinif === null && 'intibak sınıfı seçilmedi',
+    eksikBelge && 'öğrencinin zorunlu belgeleri eksik',
     sayilar.bekleyen > 0 && `${sayilar.bekleyen} ders karar bekliyor`,
     eksikGerekceler.length > 0 && `${eksikGerekceler.length} gerekçe eksik`,
   ].filter(Boolean).join(' · ')
 
   // ---------- İşlemler ----------
   const kararSec = (dersId, karar) => {
-    if (saltOkunur) return
+    if (saltOkunur || islemde) return
     setKararlar((onceki) => ({
       ...onceki,
       // Aynı karara tekrar basılırsa seçim kaldırılır
@@ -172,31 +214,44 @@ export default function DilekceDetay() {
     setKararlar((onceki) => ({ ...onceki, [dersId]: { ...onceki[dersId], gerekce } }))
   }
 
-  // "Uygun" seçilen derslerin gerekçesi kaydedilmez
-  const degerlendirmeVerisi = (durum) => ({
-    durum,
-    sinif,
-    tarih: bugununTarihi(),
-    dersler: Object.fromEntries(
-      Object.entries(kararlar).map(([dersId, k]) => [
-        dersId,
-        { karar: k.karar, gerekce: gerekceGerekli(k.karar) ? k.gerekce.trim() : '' },
-      ])
-    ),
-  })
+  // PUT /petitions/{id}/degerlendirme gövdesindeki dersler. ders_id olarak dersin backend id'si (d.id) kullanılır.
+  // "Uygun" seçilen derslerin gerekçesi gönderilmez.
+  const dersKararlari = () =>
+    dersler.map((d) => {
+      const k = kararlar[d.id] ?? { karar: null, gerekce: '' }
+      return {
+        ders_id: d.id,
+        karar: k.karar,
+        gerekce: gerekceGerekli(k.karar) ? k.gerekce.trim() || null : null,
+      }
+    })
+
+  // Değerlendirmeyi backend'e gönderir; başarılıysa sayfadaki dilekçeyi yanıtla günceller.
+  const gonder = async (islem, { hoca_notu = null, basariMesaji }) => {
+    setIslemde(islem)
+    try {
+      const guncel = await degerlendirme(dilekce.id, {
+        islem,
+        intibak_sinifi: sinif,
+        hoca_notu,
+        dersler: dersKararlari(),
+      })
+      setDilekce(uyarla(guncel, dilekce.belgeListesi))
+      setBildirim({ tur: 'basari', mesaj: basariMesaji })
+      return true
+    } catch (e) {
+      setBildirim({ tur: 'uyari', mesaj: hataMesaji(e, 'Değerlendirme kaydedilemedi.') })
+      return false
+    } finally {
+      setIslemde(null)
+    }
+  }
 
   const gerekceleriGoster = () =>
     setGerekceDokunulan(Object.fromEntries(dersler.map((d) => [d.id, true])))
 
-  const taslakKaydet = () => {
-    const guncel = dilekceGuncelle(dilekce.id, {
-      degerlendirme: degerlendirmeVerisi('taslak'),
-      durum: dilekce.durum === 'Beklemede' ? 'İnceleniyor' : dilekce.durum,
-      guncelleme_tarihi: bugununTarihi(),
-    })
-    setDilekce(guncel)
-    setBildirim({ tur: 'basari', mesaj: 'Taslak kaydedildi. Değerlendirmeye daha sonra devam edebilirsiniz.' })
-  }
+  const taslakKaydet = () =>
+    gonder('taslak', { basariMesaji: 'Taslak kaydedildi. Değerlendirmeye daha sonra devam edebilirsiniz.' })
 
   const ekBilgiIste = () => {
     if (!ekBilgiIstenebilir) {
@@ -213,27 +268,19 @@ export default function DilekceDetay() {
       .filter((d) => kararlar[d.id]?.karar === 'ek_belge')
       .map((d) => `${d.kaynak_ders_kodu}: ${kararlar[d.id].gerekce.trim()}`)
       .join(' · ')
-    const guncel = dilekceGuncelle(dilekce.id, {
-      degerlendirme: degerlendirmeVerisi('taslak'),
-      durum: 'Ek Bilgi İstendi',
+    gonder('ek_bilgi', {
       hoca_notu: `Ek belge/bilgi istenen dersler — ${istenenler}`,
-      guncelleme_tarihi: bugununTarihi(),
+      basariMesaji: `${sayilar.ekBelge} ders için öğrenciden ek bilgi istendi.`,
     })
-    setDilekce(guncel)
-    setBildirim({ tur: 'basari', mesaj: `${sayilar.ekBelge} ders için öğrenciden ek bilgi istendi.` })
   }
 
-  const kesinlestir = () => {
-    const yeniDurum = sonucDurumu(sayilar)
-    const guncel = dilekceGuncelle(dilekce.id, {
-      degerlendirme: degerlendirmeVerisi('kesin'),
-      durum: yeniDurum,
+  const kesinlestir = async () => {
+    const basarili = await gonder('kesinlestir', {
       hoca_notu: `${sayilar.toplam} dersten ${sayilar.uygun} tanesi uygun bulunmuştur. İntibak sınıfı: ${sinif}. Sınıf.`,
-      guncelleme_tarihi: bugununTarihi(),
+      basariMesaji: 'Değerlendirme kesinleştirildi.',
     })
-    setDilekce(guncel)
     setOnayAcik(false)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (basarili) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   // ---------- Görünüm ----------
@@ -241,14 +288,7 @@ export default function DilekceDetay() {
   // içindeki her şeyle birlikte.
   return (
     <>
-    <PanelLayout
-      sayfaBasligi="Başvuru Değerlendirme"
-      aksiyon={
-        <button onClick={() => navigate('/hoca')}
-          className="text-sm bg-white/10 hover:bg-white/20 border border-white/30 px-3 py-1.5 rounded-lg font-medium transition">
-          ← Başvurulara Dön
-        </button>
-      }>
+    <PanelLayout sayfaBasligi="Başvuru Değerlendirme" aksiyon={<GeriButonu />}>
       <div className="pb-36 sm:pb-28">
 
         {saltOkunur && (
@@ -278,21 +318,11 @@ export default function DilekceDetay() {
             <Bilgi etiket="Geldiği Bölüm">{dilekce.geldigi_bolum}</Bilgi>
             <Bilgi etiket="Geliş Türü">{dilekce.gelis_turu}</Bilgi>
             <Bilgi etiket="Gönderim Tarihi">
-              {tarihFormatla(dilekce.basvuru_tarihi || dilekce.olusturma_tarihi)}
+              {tarihFormatla(dilekce.olusturma_tarihi)}
             </Bilgi>
           </dl>
-          <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-100 text-xs">
-            {[
-              ['Onaylı Transkript', dilekce.belgeler?.transkript],
-              ['Onaylı Ders İçerikleri', dilekce.belgeler?.ders_icerikleri],
-            ].map(([etiket, dosya]) => (
-              <span key={etiket}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
-                  dosya ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-red-50 border-red-200 text-red-700'
-                }`}>
-                📄 <span className="font-medium">{etiket}:</span> {dosya || 'Yüklenmedi'}
-              </span>
-            ))}
+          <div className="mt-4 pt-4 border-t border-slate-100">
+            <BelgeListesi petitionId={dilekce.id} belgeler={dilekce.belgeListesi} />
           </div>
           {dilekce.aciklama && (
             <p className="text-sm text-slate-600 mt-3">
@@ -484,15 +514,15 @@ export default function DilekceDetay() {
           <div className="flex flex-wrap gap-2">
             {!saltOkunur && (
               <>
-                <button type="button" onClick={taslakKaydet}
-                  className="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200 transition">
-                  Taslağı Kaydet
+                <button type="button" onClick={taslakKaydet} disabled={islemde !== null}
+                  className="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200 transition disabled:opacity-50 disabled:cursor-wait">
+                  {islemde === 'taslak' ? 'Kaydediliyor…' : 'Taslağı Kaydet'}
                 </button>
-                <button type="button" onClick={ekBilgiIste}
-                  className="px-4 py-2 rounded-lg text-sm font-semibold bg-amber-400 text-amber-950 hover:bg-amber-500 transition">
-                  Öğrenciden Ek Bilgi İste
+                <button type="button" onClick={ekBilgiIste} disabled={islemde !== null}
+                  className="px-4 py-2 rounded-lg text-sm font-semibold bg-amber-400 text-amber-950 hover:bg-amber-500 transition disabled:opacity-50 disabled:cursor-wait">
+                  {islemde === 'ek_bilgi' ? 'Gönderiliyor…' : 'Öğrenciden Ek Bilgi İste'}
                 </button>
-                <button type="button" onClick={() => setOnayAcik(true)} disabled={!kesinlestirilebilir}
+                <button type="button" onClick={() => setOnayAcik(true)} disabled={!kesinlestirilebilir || islemde !== null}
                   className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#1a3a6b] text-white shadow-sm hover:bg-[#15306b] transition disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1a3a6b]">
                   Değerlendirmeyi Kesinleştir
                 </button>
@@ -510,7 +540,7 @@ export default function DilekceDetay() {
       {/* Kesinleştirme onay modalı */}
       {onayAcik && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
-          onClick={() => setOnayAcik(false)}>
+          onClick={() => !islemde && setOnayAcik(false)}>
           <div role="dialog" aria-modal="true" aria-labelledby="kesin-baslik"
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
@@ -546,13 +576,13 @@ export default function DilekceDetay() {
               </p>
             </div>
             <div className="flex justify-end gap-3 px-5 pb-5">
-              <button ref={iptalButonu} type="button" onClick={() => setOnayAcik(false)}
-                className="px-4 py-2 rounded-lg text-sm font-semibold text-slate-700 border border-slate-300 hover:bg-slate-100 transition">
+              <button ref={iptalButonu} type="button" onClick={() => setOnayAcik(false)} disabled={islemde !== null}
+                className="px-4 py-2 rounded-lg text-sm font-semibold text-slate-700 border border-slate-300 hover:bg-slate-100 transition disabled:opacity-50">
                 İptal
               </button>
-              <button type="button" onClick={kesinlestir}
-                className="bg-[#1a3a6b] text-white px-5 py-2 rounded-lg text-sm font-semibold hover:bg-[#15306b] transition">
-                Onaylıyorum
+              <button type="button" onClick={kesinlestir} disabled={islemde !== null}
+                className="bg-[#1a3a6b] text-white px-5 py-2 rounded-lg text-sm font-semibold hover:bg-[#15306b] transition disabled:opacity-60 disabled:cursor-wait">
+                {islemde === 'kesinlestir' ? 'Kesinleştiriliyor…' : 'Onaylıyorum'}
               </button>
             </div>
           </div>

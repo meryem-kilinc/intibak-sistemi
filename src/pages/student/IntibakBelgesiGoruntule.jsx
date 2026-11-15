@@ -1,12 +1,14 @@
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import PanelLayout from '../../components/layout/PanelLayout'
+import { HataKutusu, Yukleniyor } from '../../components/ui/YuklemeDurumu'
 import IntibakFormuPDF from '../reviewer/IntibakFormuPDF'
-import { getMevcutKullanici } from '../../services/auth'
-import { getIntibakBelgesi } from '../../services/petition'
-import { mockUsers } from '../../data/mockData'
+import { getDilekceVeBelgeler } from '../../services/petition'
+import { hataMesaji } from '../../utils/hata'
 
 // Öğrencinin, komisyonun hazırladığı intibak formunu salt okunur görüntülediği sayfa.
 // Yazdır butonu bilinçli olarak yok: resmi onaylı belge Öğrenci İşleri'nden alınır.
+// Veri GET /petitions/{id} ile çekilir; backend öğrencinin yalnızca kendi dilekçesini görmesine izin verir (403).
 
 function GeriButonu() {
   const navigate = useNavigate()
@@ -18,13 +20,9 @@ function GeriButonu() {
   )
 }
 
-function BilgiKutusu({ renk, ikon, children }) {
-  const renkler = {
-    mavi: 'bg-sky-50 border-sky-200 text-sky-900',
-    sari: 'bg-amber-50 border-amber-200 text-amber-900',
-  }
+function BilgiKutusu({ ikon, children }) {
   return (
-    <div className={`flex items-start gap-3 border rounded-xl px-4 py-3 ${renkler[renk]}`}>
+    <div className="flex items-start gap-3 border rounded-xl px-4 py-3 bg-sky-50 border-sky-200 text-sky-900">
       <span className="text-lg leading-none" aria-hidden="true">{ikon}</span>
       <p className="text-sm leading-relaxed">{children}</p>
     </div>
@@ -33,34 +31,37 @@ function BilgiKutusu({ renk, ikon, children }) {
 
 export default function IntibakBelgesiGoruntule() {
   const { id } = useParams()
-  const kullanici = getMevcutKullanici()
-  const dilekce = getIntibakBelgesi(id)
+  const [dilekce, setDilekce] = useState(null)
+  const [hata, setHata] = useState('')
+  const [yenile, setYenile] = useState(0)
 
-  const kendiBasvurusu = dilekce && kullanici && dilekce.ogrenci_id === kullanici.id
-  const belgeHazir = kendiBasvurusu && dilekce.degerlendirme?.durum === 'kesin'
-  const hazirlayan = dilekce
-    ? Object.values(mockUsers).find((u) => u.id === dilekce.atanan_hoca_id)?.ad_soyad ?? ''
-    : ''
+  useEffect(() => {
+    let iptal = false
+    getDilekceVeBelgeler(id)
+      .then((d) => {
+        if (iptal) return
+        setDilekce(d)
+        setHata('')
+      })
+      .catch((e) => !iptal && setHata(hataMesaji(e, 'Belge yüklenemedi.')))
+    return () => { iptal = true }
+  }, [id, yenile])
+
+  const belgeHazir = dilekce?.degerlendirme_durumu === 'kesin'
 
   return (
     <PanelLayout sayfaBasligi="İntibak Belgesi" aksiyon={<GeriButonu />}>
       <div className="space-y-3 mb-6">
-        <BilgiKutusu renk="mavi" ikon="ℹ️">
+        <BilgiKutusu ikon="ℹ️">
           Bu belge komisyon tarafından hazırlanan taslak intibak formudur. Resmi onaylı belge için Öğrenci
           İşleri Daire Başkanlığı'na başvurunuz.
         </BilgiKutusu>
-        <BilgiKutusu renk="sari" ikon="⚠️">
-          <span className="font-semibold">[DEMO]</span> Şu an mock veri gösterilmektedir. Backend
-          entegrasyonunda bu sayfa{' '}
-          <code className="text-xs bg-amber-100 px-1.5 py-0.5 rounded">GET /petitions/:id/intibak-belgesi</code>{' '}
-          endpoint'inden PDF veya JSON olarak belgeyi çekecek ve gösterecektir.
-        </BilgiKutusu>
       </div>
 
-      {!kendiBasvurusu ? (
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-10 text-center text-slate-600">
-          Başvuru bulunamadı.
-        </div>
+      {hata ? (
+        <HataKutusu mesaj={hata} onTekrarDene={() => { setHata(''); setYenile((n) => n + 1) }} />
+      ) : !dilekce ? (
+        <Yukleniyor mesaj="Belge yükleniyor…" />
       ) : !belgeHazir ? (
         <div className="bg-white rounded-2xl shadow-sm border border-dashed border-slate-300 p-10 text-center text-slate-600">
           Bu başvurunun intibak belgesi henüz hazırlanmadı. Komisyon değerlendirmesi kesinleştiğinde burada
@@ -69,7 +70,8 @@ export default function IntibakBelgesiGoruntule() {
       ) : (
         // A4 kâğıdı dar ekranlarda yatay kaydırılır; sayfanın kendisi taşmaz
         <div className="overflow-x-auto rounded-2xl bg-slate-200/70 border border-slate-200 p-4 sm:p-6">
-          <IntibakFormuPDF dilekce={dilekce} hazirlayan={hazirlayan} gorunum="ekran" />
+          {/* Değerlendiren öğretim elemanının adı API yanıtında yok (yalnızca degerlendiren_id) */}
+          <IntibakFormuPDF dilekce={dilekce} hazirlayan="" gorunum="ekran" />
         </div>
       )}
     </PanelLayout>

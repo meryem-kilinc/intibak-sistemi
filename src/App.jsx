@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import ProtectedRoute from './components/ProtectedRoute'
 import Login from './pages/Login'
 import OgrenciPanel from './pages/student/OgrenciPanel'
 import HocaPanel from './pages/reviewer/HocaPanel'
@@ -9,19 +10,21 @@ import OgrenciDilekceDetay from './pages/student/DilekceDetay'
 import IntibakBelgesiGoruntule from './pages/student/IntibakBelgesiGoruntule'
 import DilekceDetayReadOnly from './pages/admin/DilekceDetayReadOnly'
 
+const korumali = (rol, sayfa) => <ProtectedRoute rol={rol}>{sayfa}</ProtectedRoute>
+
 function App() {
   return (
     <BrowserRouter>
       <Routes>
         <Route path="/giris" element={<Login />} />
-        <Route path="/ogrenci" element={<OgrenciPanel />} />
-        <Route path="/ogrenci/yeni" element={<DilekceForm />} />
-        <Route path="/ogrenci/dilekce/:id" element={<OgrenciDilekceDetay />} />
-        <Route path="/ogrenci/intibak-belgesi/:id" element={<IntibakBelgesiGoruntule />} />
-        <Route path="/hoca" element={<HocaPanel />} />
-        <Route path="/hoca/dilekce/:id" element={<DilekceDetay />} />
-        <Route path="/ogrenci-isleri" element={<OgrenciIsleriPanel />} />
-        <Route path="/ogrenci-isleri/dilekce/:id" element={<DilekceDetayReadOnly />} />
+        <Route path="/ogrenci" element={korumali('ogrenci', <OgrenciPanel />)} />
+        <Route path="/ogrenci/yeni" element={korumali('ogrenci', <DilekceForm />)} />
+        <Route path="/ogrenci/dilekce/:id" element={korumali('ogrenci', <OgrenciDilekceDetay />)} />
+        <Route path="/ogrenci/intibak-belgesi/:id" element={korumali('ogrenci', <IntibakBelgesiGoruntule />)} />
+        <Route path="/hoca" element={korumali('hoca', <HocaPanel />)} />
+        <Route path="/hoca/dilekce/:id" element={korumali('hoca', <DilekceDetay />)} />
+        <Route path="/ogrenci-isleri" element={korumali('ogrenci_isleri', <OgrenciIsleriPanel />)} />
+        <Route path="/ogrenci-isleri/dilekce/:id" element={korumali('ogrenci_isleri', <DilekceDetayReadOnly />)} />
         <Route path="*" element={<Navigate to="/giris" />} />
       </Routes>
     </BrowserRouter>

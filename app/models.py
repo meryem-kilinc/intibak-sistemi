@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 from sqlalchemy import (
     Column, Integer, String, Text, Enum, ForeignKey,
-    DateTime, UniqueConstraint, Numeric
+    DateTime, UniqueConstraint, Numeric, Boolean
 )
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -32,7 +32,6 @@ class DurumEnum(str, enum.Enum):
     kismen_onaylandi = "Kısmen Onaylandı"
     reddedildi = "Reddedildi"
     iade_edildi = "İade Edildi"
-    eksik_bilgi = "Eksik Bilgi"   # Meryem: petition router uyumluluğu için korundu
 
 
 class KararEnum(str, enum.Enum):
@@ -59,11 +58,13 @@ class User(Base):
     rol = Column(Enum(RolEnum), nullable=False)
     ogrenci_no = Column(String(20), nullable=True)
     bolum = Column(String(200), nullable=True)
-    donem = Column(String(20), nullable=True)   # "2024-2025 Güz" gibi
+    donem = Column(String(20), nullable=True)
 
     __table_args__ = (UniqueConstraint("email", name="uq_users_email"),)
 
-    petitions = relationship("Petition", back_populates="ogrenci", cascade="all, delete-orphan")
+    petitions = relationship("Petition", back_populates="ogrenci",
+                             foreign_keys="Petition.ogrenci_id",
+                             cascade="all, delete-orphan")
 
     def __repr__(self):
         return f"<User id={self.id} email={self.email} rol={self.rol}>"
@@ -83,13 +84,20 @@ class Petition(Base):
     basvuru_tarihi = Column(DateTime, nullable=True)
     durum = Column(Enum(DurumEnum), nullable=False, default=DurumEnum.beklemede)
     hoca_notu = Column(Text, nullable=True)
-    intibak_sinifi = Column(String(10), nullable=True)   # "1", "2", "3", "4"
-    arsivlendi = Column(Integer, default=0, nullable=False)  # 0=hayır, 1=evet
+    intibak_sinifi = Column(String(10), nullable=True)
+    beyan_onayi = Column(Boolean, default=False, nullable=False)
+    degerlendiren_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    degerlendirme_durumu = Column(String(20), nullable=True)  # "taslak" veya "kesin"
+    degerlendirme_tarihi = Column(DateTime, nullable=True)
+    arsivlendi = Column(Boolean, default=False, nullable=False)
     arsivlenme_tarihi = Column(DateTime, nullable=True)
+    arsivleyen_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     olusturma_tarihi = Column(DateTime, default=datetime.utcnow, nullable=False)
     guncelleme_tarihi = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
-    ogrenci = relationship("User", back_populates="petitions")
+    ogrenci = relationship("User", back_populates="petitions", foreign_keys=[ogrenci_id])
+    degerlendiren = relationship("User", foreign_keys=[degerlendiren_id])
+    arsivleyen = relationship("User", foreign_keys=[arsivleyen_id])
     dersler = relationship("PetitionCourse", back_populates="petition", cascade="all, delete-orphan")
     belgeler = relationship("Document", back_populates="petition", cascade="all, delete-orphan")
 
@@ -103,17 +111,14 @@ class PetitionCourse(Base):
     id = Column(Integer, primary_key=True, index=True)
     petition_id = Column(Integer, ForeignKey("petitions.id", ondelete="CASCADE"), nullable=False, index=True)
 
-    # Kaynak ders (gelinen üniversitedeki)
     kaynak_ders_kodu = Column(String(30), nullable=False)
     kaynak_ders_adi = Column(String(200), nullable=False)
     kaynak_akts = Column(Numeric(5, 2), nullable=True)
     kaynak_not = Column(String(10), nullable=True)
 
-    # Hedef ders (KSÜ'deki)
     hedef_ders_kodu = Column(String(30), nullable=False)
     hedef_ders_adi = Column(String(200), nullable=False)
 
-    # Hoca kararı
     karar = Column(Enum(KararEnum), nullable=True, default=KararEnum.bekliyor)
     gerekce = Column(Text, nullable=True)
 

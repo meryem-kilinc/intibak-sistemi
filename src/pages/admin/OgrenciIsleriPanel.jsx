@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import PanelLayout from '../../components/layout/PanelLayout'
 import BolumBasligi from '../../components/ui/BolumBasligi'
 import DurumEtiketi from '../../components/ui/DurumEtiketi'
-import { getMevcutKullanici } from '../../services/auth'
-import { dilekceGuncelle, getDilekceler } from '../../services/dilekce'
-import { bugununTarihi, tarihFormatla } from '../../utils/tarih'
+import { HataKutusu, Yukleniyor } from '../../components/ui/YuklemeDurumu'
+import { arsivle as arsivleApi, getTumDilekceleri } from '../../services/petition'
+import { hataMesaji } from '../../utils/hata'
+import { tarihFormatla } from '../../utils/tarih'
 import {
   ARSIVLENDI,
   KOMISYON_TAMAMLANDI,
@@ -28,7 +29,7 @@ const filtreler = [
   { anahtar: 'arsiv', etiket: 'Arşivlendi', uygun: arsivlendi },
 ]
 
-const gonderimTarihi = (d) => d.basvuru_tarihi || d.olusturma_tarihi || ''
+const gonderimTarihi = (d) => d.olusturma_tarihi || ''
 
 function OzetKart({ etiket, sayi, aciklama, ikon, renk }) {
   return (
@@ -55,13 +56,36 @@ function Bilgi({ etiket, children, className = '' }) {
 }
 
 export default function OgrenciIsleriPanel() {
-  const kullanici = getMevcutKullanici()
   const navigate = useNavigate()
-  const [dilekceler, setDilekceler] = useState(getDilekceler)
+  const [dilekceler, setDilekceler] = useState([])
+  const [yukleniyor, setYukleniyor] = useState(true)
+  const [hata, setHata] = useState('')
+  const [yenile, setYenile] = useState(0)
   const [aktifFiltre, setAktifFiltre] = useState('tumu')
   const [arsivlenecek, setArsivlenecek] = useState(null)
+  const [arsivleniyor, setArsivleniyor] = useState(false)
+  const [arsivHatasi, setArsivHatasi] = useState('')
   const [bildirim, setBildirim] = useState(null)
   const iptalButonu = useRef(null)
+
+  // Tüm başvurular tek seferde çekilir; filtreler (arşiv bayrağı dahil) istemcide uygulanır.
+  useEffect(() => {
+    let iptal = false
+    getTumDilekceleri()
+      .then((liste) => {
+        if (iptal) return
+        setDilekceler(liste)
+        setHata('')
+      })
+      .catch((e) => !iptal && setHata(hataMesaji(e, 'Başvurular yüklenemedi.')))
+      .finally(() => !iptal && setYukleniyor(false))
+    return () => { iptal = true }
+  }, [yenile])
+
+  const tekrarDene = () => {
+    setYukleniyor(true)
+    setYenile((n) => n + 1)
+  }
 
   // Bildirim 4 sn sonra kaybolur
   useEffect(() => {
@@ -74,20 +98,10 @@ export default function OgrenciIsleriPanel() {
   useEffect(() => {
     if (!arsivlenecek) return
     iptalButonu.current?.focus()
-    const tus = (e) => e.key === 'Escape' && setArsivlenecek(null)
+    const tus = (e) => e.key === 'Escape' && !arsivleniyor && setArsivlenecek(null)
     window.addEventListener('keydown', tus)
     return () => window.removeEventListener('keydown', tus)
-  }, [arsivlenecek])
-
-  if (kullanici?.rol !== 'ogrenci_isleri') {
-    return (
-      <PanelLayout sayfaBasligi="Öğrenci İşleri Paneli">
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-10 text-center text-slate-600">
-          Bu sayfayı görüntüleme yetkiniz bulunmamaktadır.
-        </div>
-      </PanelLayout>
-    )
-  }
+  }, [arsivlenecek, arsivleniyor])
 
   const tumu = [...dilekceler].sort((a, b) => gonderimTarihi(b).localeCompare(gonderimTarihi(a)))
   const filtre = filtreler.find((f) => f.anahtar === aktifFiltre)
@@ -100,15 +114,24 @@ export default function OgrenciIsleriPanel() {
     arsivlenen: tumu.filter(arsivlendi).length,
   }
 
-  const arsivle = () => {
-    const bugun = bugununTarihi()
-    dilekceGuncelle(arsivlenecek.id, {
-      arsiv: { tarih: bugun, arsivleyen: kullanici.ad_soyad },
-      guncelleme_tarihi: bugun,
-    })
-    setDilekceler(getDilekceler())
-    setBildirim(`${arsivlenecek.ogrenci_ad} adlı öğrencinin başvurusu arşivlendi.`)
-    setArsivlenecek(null)
+  const arsivlemeyiAc = (d) => {
+    setArsivHatasi('')
+    setArsivlenecek(d)
+  }
+
+  const arsivle = async () => {
+    setArsivleniyor(true)
+    setArsivHatasi('')
+    try {
+      const guncel = await arsivleApi(arsivlenecek.id)
+      setDilekceler((onceki) => onceki.map((d) => (d.id === guncel.id ? guncel : d)))
+      setBildirim(`${arsivlenecek.ogrenci_ad} adlı öğrencinin başvurusu arşivlendi.`)
+      setArsivlenecek(null)
+    } catch (e) {
+      setArsivHatasi(hataMesaji(e, 'Başvuru arşivlenemedi.'))
+    } finally {
+      setArsivleniyor(false)
+    }
   }
 
   return (
@@ -158,7 +181,11 @@ export default function OgrenciIsleriPanel() {
       </div>
 
       {/* Liste */}
-      {gorunen.length === 0 ? (
+      {yukleniyor ? (
+        <Yukleniyor mesaj="Başvurular yükleniyor…" />
+      ) : hata ? (
+        <HataKutusu mesaj={hata} onTekrarDene={tekrarDene} />
+      ) : gorunen.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-dashed border-slate-300 p-10 text-center text-slate-500">
           {tumu.length === 0 ? 'Henüz başvuru bulunmuyor.' : `"${filtre.etiket}" durumunda başvuru bulunmuyor.`}
         </div>
@@ -196,7 +223,7 @@ export default function OgrenciIsleriPanel() {
                       Detayı Gör
                     </button>
                     {durum === KOMISYON_TAMAMLANDI && (
-                      <button onClick={() => setArsivlenecek(d)}
+                      <button onClick={() => arsivlemeyiAc(d)}
                         className="px-5 py-2 rounded-lg text-sm font-semibold bg-white border border-zinc-400 text-zinc-700 hover:bg-zinc-100 transition">
                         🗄️ Arşivle
                       </button>
@@ -219,7 +246,7 @@ export default function OgrenciIsleriPanel() {
       {/* Arşivleme onay modalı */}
       {arsivlenecek && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 grid place-items-center p-4"
-          onClick={() => setArsivlenecek(null)}>
+          onClick={() => !arsivleniyor && setArsivlenecek(null)}>
           <div role="dialog" aria-modal="true" aria-labelledby="arsiv-baslik"
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
@@ -230,14 +257,19 @@ export default function OgrenciIsleriPanel() {
             <p className="text-sm text-slate-700 mb-6">
               Bu başvuruyu arşivlemek istediğinize emin misiniz? Bu işlem OBS kaydı anlamına gelmez.
             </p>
+            {arsivHatasi && (
+              <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 -mt-3 mb-5">
+                {arsivHatasi}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
-              <button ref={iptalButonu} onClick={() => setArsivlenecek(null)}
-                className="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 transition">
+              <button ref={iptalButonu} onClick={() => setArsivlenecek(null)} disabled={arsivleniyor}
+                className="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 transition disabled:opacity-50">
                 İptal
               </button>
-              <button onClick={arsivle}
-                className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#1a3a6b] text-white hover:bg-[#15306b] transition">
-                Evet, Arşivle
+              <button onClick={arsivle} disabled={arsivleniyor}
+                className="px-4 py-2 rounded-lg text-sm font-semibold bg-[#1a3a6b] text-white hover:bg-[#15306b] transition disabled:opacity-60 disabled:cursor-wait">
+                {arsivleniyor ? 'Arşivleniyor…' : 'Evet, Arşivle'}
               </button>
             </div>
           </div>

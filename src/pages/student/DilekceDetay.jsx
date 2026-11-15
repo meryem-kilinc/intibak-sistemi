@@ -1,10 +1,13 @@
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import PanelLayout from '../../components/layout/PanelLayout'
+import BelgeListesi from '../../components/ui/BelgeListesi'
 import BolumBasligi from '../../components/ui/BolumBasligi'
 import DurumEtiketi from '../../components/ui/DurumEtiketi'
 import KararEtiketi from '../../components/ui/KararEtiketi'
-import { getMevcutKullanici } from '../../services/auth'
-import { getDilekce } from '../../services/dilekce'
+import { HataKutusu, Yukleniyor } from '../../components/ui/YuklemeDurumu'
+import { belgeYuklenebilir, getBelgeler, getDilekceVeBelgeler, uyarla } from '../../services/petition'
+import { hataMesaji } from '../../utils/hata'
 import { tarihFormatla } from '../../utils/tarih'
 
 // Öğrencinin kendi başvurusunu salt okunur görüntülediği sayfa.
@@ -14,6 +17,7 @@ import { tarihFormatla } from '../../utils/tarih'
 // - Öğretim elemanı ek bilgi istediyse: yalnızca "Ek Belge" istenen dersler ve gerekçeleri
 //   (öğrencinin ne göndermesi gerektiğini bilmesi için).
 // - Diğer durumlarda öğretim elemanının taslak kararları gösterilmez; tüm dersler "Karar Bekliyor".
+// Backend (_ogrenci_gorunumu) bu kararları zaten null döner; arayüz de null kararı "Karar Bekliyor" gösterir.
 
 function Bilgi({ etiket, children }) {
   return (
@@ -36,18 +40,40 @@ function GeriButonu() {
 
 export default function DilekceDetay() {
   const { id } = useParams()
-  const kullanici = getMevcutKullanici()
-  const dilekce = getDilekce(id)
+  const location = useLocation()
+  const [dilekce, setDilekce] = useState(null)
+  const [hata, setHata] = useState('')
+  const [yenile, setYenile] = useState(0)
 
-  if (!dilekce || !kullanici || dilekce.ogrenci_id !== kullanici.id) {
+  useEffect(() => {
+    let iptal = false
+    getDilekceVeBelgeler(id)
+      .then((d) => {
+        if (iptal) return
+        setDilekce(d)
+        setHata('')
+      })
+      .catch((e) => !iptal && setHata(hataMesaji(e, 'Başvuru yüklenemedi.')))
+    return () => { iptal = true }
+  }, [id, yenile])
+
+  // Belge yüklendikten sonra yalnızca belge listesi yenilenir
+  const belgeleriYenile = useCallback(async () => {
+    const belgeler = await getBelgeler(id)
+    setDilekce((onceki) => (onceki ? uyarla(onceki, belgeler) : onceki))
+  }, [id])
+
+  if (!dilekce) {
     return (
       <PanelLayout sayfaBasligi="Başvuru Detayı" aksiyon={<GeriButonu />}>
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-10 text-center text-slate-600">
-          Başvuru bulunamadı.
-        </div>
+        {hata
+          ? <HataKutusu mesaj={hata} onTekrarDene={() => { setHata(''); setYenile((n) => n + 1) }} />
+          : <Yukleniyor mesaj="Başvuru yükleniyor…" />}
       </PanelLayout>
     )
   }
+
+  const yuklenebilir = belgeYuklenebilir(dilekce)
 
   const degerlendirme = dilekce.degerlendirme
   const kesin = degerlendirme?.durum === 'kesin'
@@ -67,6 +93,13 @@ export default function DilekceDetay() {
 
   return (
     <PanelLayout sayfaBasligi="Başvuru Detayı" aksiyon={<GeriButonu />}>
+
+      {location.state?.uyari && (
+        <div role="alert"
+          className="bg-amber-50 border border-amber-200 text-amber-900 text-sm rounded-xl px-4 py-3 mb-6">
+          {location.state.uyari}
+        </div>
+      )}
 
       {kesin && (
         <div role="status"
@@ -117,10 +150,16 @@ export default function DilekceDetay() {
             <p className="font-semibold">Öğretim elemanı sizden ek belge/bilgi istedi</p>
             <p className="text-amber-800 mt-0.5">
               Aşağıda "Ek Belge İstendi" olarak işaretlenen derslerin açıklamalarını inceleyin ve istenen
-              belgeleri bölüm sekreterliğine iletin.
+              belgeleri "Belgeler" bölümünden yükleyin.
             </p>
           </div>
         </div>
+      )}
+
+      {dilekce.hoca_notu && (
+        <p className="text-sm text-[#1a3a6b] bg-[#1a3a6b]/5 border border-[#1a3a6b]/15 rounded-lg px-3 py-2 mb-8">
+          <span className="font-semibold">Öğretim elemanı notu:</span> {dilekce.hoca_notu}
+        </p>
       )}
 
       {/* Ders tablosu */}
@@ -181,6 +220,16 @@ export default function DilekceDetay() {
             })}
           </table>
         </div>
+      </div>
+
+      {/* Belgeler: GET /petitions/{id}/documents ile ayrıca çekilir */}
+      <BolumBasligi no={2} baslik="Belgeler"
+        aciklama={yuklenebilir
+          ? 'Belgelerinizi yükleyebilir veya değiştirebilirsiniz.'
+          : 'Belge yükleme yalnızca "Beklemede" veya "Ek Bilgi İstendi" durumunda yapılabilir.'} />
+      <div className="mb-8">
+        <BelgeListesi petitionId={dilekce.id} belgeler={dilekce.belgeListesi}
+          yuklenebilir={yuklenebilir} onYuklendi={belgeleriYenile} />
       </div>
 
       {/* Alt durum kutusu */}

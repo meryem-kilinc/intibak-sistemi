@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import DileckePDF from './DileckePDF'
 import PanelLayout from '../../components/layout/PanelLayout'
 import BolumBasligi from '../../components/ui/BolumBasligi'
 import DurumEtiketi from '../../components/ui/DurumEtiketi'
+import { HataKutusu, Yukleniyor } from '../../components/ui/YuklemeDurumu'
 import { getMevcutKullanici } from '../../services/auth'
-import { getDilekceler } from '../../services/dilekce'
+import { getBelgeler, getMineDilekceleri, uyarla } from '../../services/petition'
+import { hataMesaji } from '../../utils/hata'
 import { tarihFormatla } from '../../utils/tarih'
 import { basligiDegistirerekYazdir } from '../../utils/yazdir'
 
@@ -14,16 +16,41 @@ export default function OgrenciPanel() {
   const kullanici = getMevcutKullanici()
   const navigate = useNavigate()
   const [yazdirilacak, setYazdirilacak] = useState(null)
+  const [benimDilekçeler, setBenimDilekceler] = useState([])
+  const [yukleniyor, setYukleniyor] = useState(true)
+  const [hata, setHata] = useState('')
+  const [yenile, setYenile] = useState(0)
 
-  const pdfIndir = (dilekce) => {
-    // flushSync: dilekçe DOM'a hemen yazılsın ki print() doğru içeriği bassın.
-    flushSync(() => setYazdirilacak(dilekce))
-    basligiDegistirerekYazdir(`Intibak_Dilekcesi_${dilekce.ogrenci_no ?? dilekce.id}`)
+  useEffect(() => {
+    let iptal = false
+    getMineDilekceleri()
+      .then((liste) => {
+        if (iptal) return
+        setBenimDilekceler(liste)
+        setHata('')
+      })
+      .catch((e) => !iptal && setHata(hataMesaji(e, 'Başvurular yüklenemedi.')))
+      .finally(() => !iptal && setYukleniyor(false))
+    return () => { iptal = true }
+  }, [yenile])
+
+  const tekrarDene = () => {
+    setYukleniyor(true)
+    setYenile((n) => n + 1)
   }
 
-  const benimDilekçeler = getDilekceler().filter(
-    (d) => d.ogrenci_id === kullanici?.id
-  )
+  const pdfIndir = async (dilekce) => {
+    // Dilekçe PDF'inde belge adları da yer alır; belgeler dilekçe yanıtında olmadığı için ayrıca çekilir.
+    let yazdirilacakDilekce = dilekce
+    try {
+      yazdirilacakDilekce = uyarla(dilekce, await getBelgeler(dilekce.id))
+    } catch {
+      // Belge listesi alınamazsa dilekçe belge adları olmadan yazdırılır.
+    }
+    // flushSync: dilekçe DOM'a hemen yazılsın ki print() doğru içeriği bassın.
+    flushSync(() => setYazdirilacak(yazdirilacakDilekce))
+    basligiDegistirerekYazdir(`Intibak_Dilekcesi_${dilekce.ogrenci_no || dilekce.id}`)
+  }
 
   return (
     <>
@@ -61,7 +88,11 @@ export default function OgrenciPanel() {
           }
         />
 
-        {benimDilekçeler.length === 0 ? (
+        {yukleniyor ? (
+          <Yukleniyor mesaj="Başvurularınız yükleniyor…" />
+        ) : hata ? (
+          <HataKutusu mesaj={hata} onTekrarDene={tekrarDene} />
+        ) : benimDilekçeler.length === 0 ? (
           <div className="bg-white rounded-2xl shadow-sm border border-dashed border-slate-300 p-10 text-center">
             <p className="text-slate-500">Henüz dilekçe oluşturmadınız.</p>
             <button onClick={() => navigate('/ogrenci/yeni')}
@@ -78,7 +109,7 @@ export default function OgrenciPanel() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-1">
                       <DurumEtiketi durum={d.durum} />
-                      {['Onaylandı', 'Kısmen Onaylandı'].includes(d.durum) && (
+                      {d.degerlendirme_durumu === 'kesin' && ['Onaylandı', 'Kısmen Onaylandı'].includes(d.durum) && (
                         <button onClick={() => navigate(`/ogrenci/dilekce/${d.id}`)}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-300 px-3 py-1 rounded-full hover:bg-emerald-100 transition">
                           📄 Onaylı Belgeyi Gör

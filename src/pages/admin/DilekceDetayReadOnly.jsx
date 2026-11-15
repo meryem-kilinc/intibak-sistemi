@@ -1,13 +1,15 @@
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import PanelLayout from '../../components/layout/PanelLayout'
+import BelgeListesi from '../../components/ui/BelgeListesi'
 import BolumBasligi from '../../components/ui/BolumBasligi'
 import DurumEtiketi from '../../components/ui/DurumEtiketi'
 import KararEtiketi from '../../components/ui/KararEtiketi'
-import { mockUsers } from '../../data/mockData'
-import { getMevcutKullanici } from '../../services/auth'
-import { getDilekce } from '../../services/dilekce'
+import { HataKutusu, Yukleniyor } from '../../components/ui/YuklemeDurumu'
+import { getDilekceVeBelgeler } from '../../services/petition'
+import { hataMesaji } from '../../utils/hata'
 import { tarihFormatla } from '../../utils/tarih'
-import { komisyonTamamladi, ogrenciIsleriDurumu } from '../../utils/ogrenciIsleri'
+import { arsivlendi, komisyonTamamladi, ogrenciIsleriDurumu } from '../../utils/ogrenciIsleri'
 
 // Öğrenci İşleri için başvurunun tamamen salt okunur görünümü (karar butonu, form alanı yok).
 //
@@ -33,12 +35,23 @@ function GeriButonu() {
   )
 }
 
-const kisiAdi = (id) => Object.values(mockUsers).find((u) => u.id === id)?.ad_soyad
-
 export default function DilekceDetayReadOnly() {
   const { id } = useParams()
-  const kullanici = getMevcutKullanici()
-  const dilekce = getDilekce(id)
+  const [dilekce, setDilekce] = useState(null)
+  const [hata, setHata] = useState('')
+  const [yenile, setYenile] = useState(0)
+
+  useEffect(() => {
+    let iptal = false
+    getDilekceVeBelgeler(id)
+      .then((d) => {
+        if (iptal) return
+        setDilekce(d)
+        setHata('')
+      })
+      .catch((e) => !iptal && setHata(hataMesaji(e, 'Başvuru yüklenemedi.')))
+    return () => { iptal = true }
+  }, [id, yenile])
 
   const uyari = (
     <div role="note"
@@ -48,14 +61,12 @@ export default function DilekceDetayReadOnly() {
     </div>
   )
 
-  if (kullanici?.rol !== 'ogrenci_isleri' || !dilekce) {
+  if (!dilekce) {
     return (
       <PanelLayout sayfaBasligi="Başvuru Detayı" aksiyon={<GeriButonu />}>
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-10 text-center text-slate-600">
-          {kullanici?.rol !== 'ogrenci_isleri'
-            ? 'Bu sayfayı görüntüleme yetkiniz bulunmamaktadır.'
-            : 'Başvuru bulunamadı.'}
-        </div>
+        {hata
+          ? <HataKutusu mesaj={hata} onTekrarDene={() => { setHata(''); setYenile((n) => n + 1) }} />
+          : <Yukleniyor mesaj="Başvuru yükleniyor…" />}
       </PanelLayout>
     )
   }
@@ -74,10 +85,6 @@ export default function DilekceDetayReadOnly() {
   }
 
   const uygunSayisi = dersler.filter((d) => gorunurKarar(d.id)?.karar === 'uygun').length
-  const belgeler = [
-    ['Onaylı Transkript', dilekce.belgeler?.transkript],
-    ['Onaylı Ders İçerikleri', dilekce.belgeler?.ders_icerikleri],
-  ]
 
   return (
     <PanelLayout sayfaBasligi="Başvuru Detayı" aksiyon={<GeriButonu />}>
@@ -96,16 +103,9 @@ export default function DilekceDetayReadOnly() {
           <Bilgi etiket="Geldiği Üniversite">{dilekce.geldigi_universite}</Bilgi>
           <Bilgi etiket="Geldiği Bölüm">{dilekce.geldigi_bolum}</Bilgi>
           <Bilgi etiket="Geliş Türü">{dilekce.gelis_turu}</Bilgi>
-          <Bilgi etiket="Önceki Kayıt Yılı">{dilekce.onceki_kayit_yili}</Bilgi>
-          <Bilgi etiket="Telefon">{dilekce.telefon}</Bilgi>
-          <Bilgi etiket="Adres" className="sm:col-span-2 lg:col-span-3">{dilekce.adres}</Bilgi>
-          <Bilgi etiket="Gönderim Tarihi">
-            {tarihFormatla(dilekce.basvuru_tarihi || dilekce.olusturma_tarihi)}
-          </Bilgi>
+          <Bilgi etiket="Öğrencinin Bölümü">{dilekce.bolum}</Bilgi>
+          <Bilgi etiket="Gönderim Tarihi">{tarihFormatla(dilekce.olusturma_tarihi)}</Bilgi>
           <Bilgi etiket="Son Güncelleme">{tarihFormatla(dilekce.guncelleme_tarihi)}</Bilgi>
-          <Bilgi etiket="Atanan Öğretim Elemanı">
-            {kisiAdi(dilekce.atanan_hoca_id) ?? 'Henüz atanmadı'}
-          </Bilgi>
           {kesin && <Bilgi etiket="Komisyon Sonucu">{dilekce.durum}</Bilgi>}
         </dl>
         {dilekce.aciklama && (
@@ -121,25 +121,18 @@ export default function DilekceDetayReadOnly() {
             </span>
           </div>
         )}
-        {dilekce.arsiv?.tarih && (
+        {arsivlendi(dilekce) && (
           <p className="text-sm text-zinc-700 bg-zinc-100 border border-zinc-200 rounded-lg px-3 py-2 mt-4">
-            🗄️ {tarihFormatla(dilekce.arsiv.tarih)} tarihinde
-            {dilekce.arsiv.arsivleyen ? ` ${dilekce.arsiv.arsivleyen} tarafından` : ''} arşivlendi.
+            🗄️ {dilekce.arsivlenme_tarihi ? `${tarihFormatla(dilekce.arsivlenme_tarihi)} tarihinde ` : ''}arşivlendi.
           </p>
         )}
       </section>
 
-      {/* Belgeler */}
+      {/* Belgeler: GET /petitions/{id}/documents ile ayrıca çekilir */}
       <BolumBasligi no={1} baslik="Belgeler" aciklama="Öğrencinin başvuruya eklediği belgeler" />
-      <ul className="bg-white rounded-2xl shadow-sm border border-slate-200 divide-y divide-slate-100 mb-8">
-        {belgeler.map(([etiket, dosya]) => (
-          <li key={etiket} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 text-sm">
-            <span aria-hidden="true">📄</span>
-            <span className="font-semibold text-slate-700 w-48">{etiket}</span>
-            <span className={dosya ? 'text-slate-600 break-all' : 'text-red-700'}>{dosya || 'Yüklenmedi'}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="mb-8">
+        <BelgeListesi petitionId={dilekce.id} belgeler={dilekce.belgeListesi} />
+      </div>
 
       {/* Ders kararları */}
       <BolumBasligi no={2} baslik="Dersler ve Komisyon Kararları"

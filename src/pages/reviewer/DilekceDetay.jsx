@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import PanelLayout from '../../components/layout/PanelLayout'
-import BelgeListesi from '../../components/ui/BelgeListesi'
+import BelgelerBolumu from '../../components/ui/BelgelerBolumu'
 import BolumBasligi from '../../components/ui/BolumBasligi'
 import DurumEtiketi from '../../components/ui/DurumEtiketi'
 import KararEtiketi from '../../components/ui/KararEtiketi'
@@ -322,7 +322,7 @@ function DegerlendirmeFormu({ baslangic, ilkBildirim }) {
             </Bilgi>
           </dl>
           <div className="mt-4 pt-4 border-t border-slate-100">
-            <BelgeListesi petitionId={dilekce.id} belgeler={dilekce.belgeListesi} />
+            <BelgelerBolumu dilekce={dilekce} onYazdir={intibakFormunuYazdir} />
           </div>
           {dilekce.aciklama && (
             <p className="text-sm text-slate-600 mt-3">

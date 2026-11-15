@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import PanelLayout from '../../components/layout/PanelLayout'
-import BelgeListesi from '../../components/ui/BelgeListesi'
+import BelgelerBolumu from '../../components/ui/BelgelerBolumu'
 import BolumBasligi from '../../components/ui/BolumBasligi'
 import DurumEtiketi from '../../components/ui/DurumEtiketi'
 import KararEtiketi from '../../components/ui/KararEtiketi'
@@ -9,7 +9,9 @@ import { HataKutusu, Yukleniyor } from '../../components/ui/YuklemeDurumu'
 import { getDilekceVeBelgeler } from '../../services/petition'
 import { hataMesaji } from '../../utils/hata'
 import { tarihFormatla } from '../../utils/tarih'
+import { basligiDegistirerekYazdir } from '../../utils/yazdir'
 import { arsivlendi, komisyonTamamladi, ogrenciIsleriDurumu } from '../../utils/ogrenciIsleri'
+import IntibakFormuPDF from '../reviewer/IntibakFormuPDF'
 
 // Öğrenci İşleri için başvurunun tamamen salt okunur görünümü (karar butonu, form alanı yok).
 //
@@ -86,7 +88,12 @@ export default function DilekceDetayReadOnly() {
 
   const uygunSayisi = dersler.filter((d) => gorunurKarar(d.id)?.karar === 'uygun').length
 
+  const intibakFormunuYazdir = () =>
+    basligiDegistirerekYazdir(`Intibak_Formu_${dilekce.ogrenci_no || dilekce.id}`)
+
+  // IntibakFormuPDF, PanelLayout'un DIŞINDA olmalı: PanelLayout yazdırmada (no-print) gizlenir.
   return (
+    <>
     <PanelLayout sayfaBasligi="Başvuru Detayı" aksiyon={<GeriButonu />}>
       {uyari}
 
@@ -129,9 +136,10 @@ export default function DilekceDetayReadOnly() {
       </section>
 
       {/* Belgeler: GET /petitions/{id}/documents ile ayrıca çekilir */}
-      <BolumBasligi no={1} baslik="Belgeler" aciklama="Öğrencinin başvuruya eklediği belgeler" />
+      <BolumBasligi no={1} baslik="Belgeler"
+        aciklama={kesin ? 'Öğrenci belgeleri ve komisyonun intibak formu' : 'Öğrencinin başvuruya eklediği belgeler'} />
       <div className="mb-8">
-        <BelgeListesi petitionId={dilekce.id} belgeler={dilekce.belgeListesi} />
+        <BelgelerBolumu dilekce={dilekce} onYazdir={intibakFormunuYazdir} />
       </div>
 
       {/* Ders kararları */}
@@ -207,5 +215,10 @@ export default function DilekceDetayReadOnly() {
         </div>
       )}
     </PanelLayout>
+
+    {/* Yazdırılabilir intibak formu (ekranda gizli, yalnızca yazdırmada görünür).
+        Değerlendiren öğretim elemanının adı API yanıtında yok (yalnızca degerlendiren_id). */}
+    {kesin && <IntibakFormuPDF dilekce={dilekce} hazirlayan="" />}
+    </>
   )
 }

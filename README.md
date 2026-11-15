@@ -118,10 +118,10 @@ Veritabanı yapısı `app/models.py` içinde tanımlanmış SQLAlchemy modelleri
 | `Kısmen Onaylandı` | Bazı dersler onaylandı |
 | `Reddedildi` | Hoca reddetti |
 | `İade Edildi` | Hoca öğrenciden ek bilgi veya belge istedi. Backend'de `iade_edildi` olarak saklanır; **API ve frontend'de `Ek Bilgi İstendi` etiketiyle gösterilir** |
-
-Backend kodları ile frontend etiketleri arasındaki dönüşümler tek bir yerde, `app/core/etiketler.py` dosyasında yapılır. API, durumları frontend etiketleriyle döndürür; girişte frontend etiketi (`Ek Bilgi İstendi`) ve enum değeri (`İade Edildi`) kabul edilir.
 | `Komisyon Değerlendirmesi Tamamlandı` | Komisyon süreci bitti |
 | `Arşivlendi` | Arşive alındı |
+
+Backend kodları ile frontend etiketleri arasındaki dönüşümler tek bir yerde, `app/core/etiketler.py` dosyasında yapılır. API, durumları frontend etiketleriyle döndürür; girişte frontend etiketi (`Ek Bilgi İstendi`) ve enum değeri (`İade Edildi`) kabul edilir. Ders kararları da frontend kodlarıyla döner: `uygun`, `uygun_degil`, `ek_belge` veya `null` (karar bekliyor).
 
 ---
 
@@ -136,7 +136,11 @@ Backend kodları ile frontend etiketleri arasındaki dönüşümler tek bir yerd
 | `GET` | `/petitions/mine` | `ogrenci` | Öğrencinin yalnızca kendi dilekçelerini listeler (kanonik endpoint) |
 | `GET` | `/petitions/` | `hoca`, `ogrenci_isleri` | Tüm dilekçeleri listeler (isteğe bağlı `durum` filtresiyle) |
 | `GET` | `/petitions/{id}` | Korumalı | Dilekçe detayı (öğrenci: yalnızca kendi, personel: tümü) |
-| `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi karara bağlar (`Onaylandı`, `Reddedildi`, `Ek Bilgi İstendi`). `Ek Bilgi İstendi` backend'de `iade_edildi` olarak saklanır. `Beklemede` için 422 döner. |
+| `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi yalnızca `İnceleniyor` durumuna alır. Nihai kararlar ve `Ek Bilgi İstendi` bu endpoint ile verilemez (422); kesinleşmiş dilekçe için 409 döner. |
+| `PUT` | `/petitions/{id}/degerlendirme` | `hoca` | Ders kararlarını kaydeder. `islem`: `taslak`, `ek_bilgi` (durum `Ek Bilgi İstendi` / `iade_edildi`) veya `kesinlestir` (nihai durum ders kararlarından hesaplanır, intibak sınıfı 1-4 zorunlu). `uygun_degil` ve `ek_belge` kararlarında gerekçe `ek_bilgi` ve `kesinlestir` işlemlerinde zorunludur, `taslak`ta değildir. Değerlendiren JWT'den alınır. |
+
+Öğrenci kendi dilekçesini görüntülerken öğretim elemanının taslak kararlarını görmez: kesinleşmiş değerlendirmede bütün kararlar ve intibak sınıfı, ek bilgi istendiğinde yalnızca `ek_belge` kararı verilen dersler ve gerekçeleri gösterilir.
+
 
 - **Swagger UI Dokümantasyonu:** `http://localhost:8000/docs`
 - **ReDoc Dokümantasyonu:** `http://localhost:8000/redoc`
@@ -293,7 +297,11 @@ intibak-sistemi/
 │   └── main.py              # FastAPI uygulama giriş noktası
 ├── tests/
 │   ├── conftest.py          # İzole SQLite test veritabanı ve ortak fixture'lar
-│   └── test_auth.py         # /auth/login ve /auth/me testleri
+│   ├── test_auth.py         # /auth/login ve /auth/me testleri
+│   ├── test_degerlendirme.py # PUT /degerlendirme ve PATCH /status sınırları
+│   ├── test_dilekce_olusturma.py # POST /petitions/ hata yönetimi
+│   ├── test_ek_bilgi.py     # Ek Bilgi İste akışı
+│   └── test_etiketler.py    # Durum ve karar eşleştirmeleri
 ├── src/                     # React frontend (pages, components, services, utils)
 ├── public/
 ├── seed.py                  # Test kullanıcıları ve örnek dilekçe

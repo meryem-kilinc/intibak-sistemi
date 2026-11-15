@@ -98,7 +98,9 @@ class Petition(Base):
     ogrenci = relationship("User", back_populates="petitions", foreign_keys=[ogrenci_id])
     degerlendiren = relationship("User", foreign_keys=[degerlendiren_id])
     arsivleyen = relationship("User", foreign_keys=[arsivleyen_id])
-    dersler = relationship("PetitionCourse", back_populates="petition", cascade="all, delete-orphan")
+    # Dersler her sorguda (joinedload dahil) artan id sırasıyla yüklenir; sıralama yalnızca burada tanımlıdır.
+    dersler = relationship("PetitionCourse", back_populates="petition", cascade="all, delete-orphan",
+                           order_by="PetitionCourse.id")
     belgeler = relationship("Document", back_populates="petition", cascade="all, delete-orphan")
 
     def __repr__(self):

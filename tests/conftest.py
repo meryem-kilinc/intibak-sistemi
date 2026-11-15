@@ -142,8 +142,14 @@ def yetki(login):
 def dilekce_olustur(client, yetki):
     """Verilen öğrenci adına API üzerinden dilekçe oluşturup yanıt JSON'unu döndüren yardımcı."""
 
-    def _olustur(ogrenci="ogrenci"):
-        res = client.post("/petitions/", json=ORNEK_DILEKCE, headers=yetki(ogrenci))
+    def _olustur(ogrenci="ogrenci", ders_sayisi=1):
+        ornek_ders = ORNEK_DILEKCE["dersler"][0]
+        dersler = [
+            {**ornek_ders, "kaynak_ders_kodu": f"CENG10{i + 1}", "hedef_ders_kodu": f"BM10{i + 1}"}
+            for i in range(ders_sayisi)
+        ]
+        govde = {**ORNEK_DILEKCE, "dersler": dersler}
+        res = client.post("/petitions/", json=govde, headers=yetki(ogrenci))
         assert res.status_code == 201, res.text
         return res.json()
 

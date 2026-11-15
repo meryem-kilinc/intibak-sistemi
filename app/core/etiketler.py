@@ -9,9 +9,9 @@ Ek Bilgi İste akışı:
     Frontend etiketi: "Ek Bilgi İstendi"
 """
 
-from typing import Union
+from typing import Optional, Union
 
-from app.models import DurumEnum
+from app.models import DurumEnum, KararEnum
 
 # Ek Bilgi İste akışının backend'deki karşılığı (bu akış için ayrı bir durum değeri yoktur).
 EK_BILGI_DURUMU = DurumEnum.iade_edildi
@@ -49,3 +49,35 @@ def durum_coz(deger: Union[str, DurumEnum]) -> DurumEnum:
         return _DURUM_GIRISLERI[deger.strip()]
     gecerli = ", ".join(f"'{etiket}'" for etiket in DURUM_ETIKETLERI.values())
     raise ValueError(f"Geçersiz dilekçe durumu: '{deger}'. Geçerli değerler: {gecerli}.")
+
+
+# ── Ders kararları ────────────────────────────────────────────────────────────
+# Frontend ders kararlarını enum adlarıyla kullanır: 'uygun', 'uygun_degil', 'ek_belge'.
+# Henüz karar verilmemiş ders frontend'de null'dır (backend: KararEnum.bekliyor).
+KARAR_KODLARI = {karar.name: karar for karar in KararEnum if karar is not KararEnum.bekliyor}
+
+# Gerekçe yazılması zorunlu kararlar
+GEREKCE_ZORUNLU_KARARLAR = {KararEnum.uygun_degil, KararEnum.ek_belge}
+
+
+def karar_kodu(karar: Optional[KararEnum]) -> Optional[str]:
+    """Backend kararını frontend koduna çevirir (bekliyor/boş -> None)."""
+    if karar is None:
+        return None
+    karar = KararEnum(karar)
+    return None if karar is KararEnum.bekliyor else karar.name
+
+
+def karar_coz(deger: Union[str, KararEnum, None]) -> Optional[KararEnum]:
+    """Frontend karar kodunu ('uygun', 'uygun_degil', 'ek_belge' veya null) backend kararına çevirir.
+
+    None, "karar verilmedi" anlamına gelir. Tanınmayan bir değer için ValueError fırlatır.
+    """
+    if deger is None:
+        return None
+    if isinstance(deger, KararEnum):
+        return None if deger is KararEnum.bekliyor else deger
+    if isinstance(deger, str) and deger.strip() in KARAR_KODLARI:
+        return KARAR_KODLARI[deger.strip()]
+    gecerli = ", ".join(f"'{kod}'" for kod in KARAR_KODLARI)
+    raise ValueError(f"Geçersiz ders kararı: '{deger}'. Geçerli değerler: {gecerli} veya null.")

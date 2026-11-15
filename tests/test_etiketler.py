@@ -76,3 +76,26 @@ def test_backend_kodunda_eksik_bilgi_referansi_kalmadi():
 def test_frontend_ayni_ek_bilgi_etiketini_kullanir(dosya):
     """Backend'in döndürdüğü etiket, frontend'in karşılaştırdığı metinle birebir aynı olmalı."""
     assert EK_BILGI_ETIKETI in (PROJE_KOKU / dosya).read_text(encoding="utf-8")
+
+
+# ── Ders kararları ────────────────────────────────────────────────────────────
+
+from app.core.etiketler import karar_coz, karar_kodu  # noqa: E402
+from app.models import KararEnum  # noqa: E402
+
+
+@pytest.mark.parametrize("kod", ["uygun", "uygun_degil", "ek_belge"])
+def test_karar_kodlari_iki_yonlu_eslenir(kod):
+    assert karar_kodu(karar_coz(kod)) == kod
+
+
+def test_bekliyor_karari_null_olarak_doner():
+    assert karar_kodu(KararEnum.bekliyor) is None
+    assert karar_kodu(None) is None
+    assert karar_coz(None) is None
+
+
+@pytest.mark.parametrize("gecersiz", ["Uygun", "bekliyor", "onaylandi", ""])
+def test_gecersiz_karar_kodu_reddedilir(gecersiz):
+    with pytest.raises(ValueError):
+        karar_coz(gecersiz)

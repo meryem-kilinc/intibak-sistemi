@@ -23,9 +23,10 @@ app.add_middleware(
 )
 
 # Router'ları bağla
-from app.routers import auth, petitions
+from app.routers import auth, documents, petitions
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(petitions.router, prefix="/petitions", tags=["petitions"])
+app.include_router(documents.router, prefix="/petitions", tags=["documents"])
 
 
 @app.get("/health", tags=["meta"])

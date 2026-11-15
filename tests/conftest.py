@@ -7,6 +7,7 @@ uygulama import edilmeden ÖNCE izole bir in-memory SQLite veritabanına yönlen
 
 import os
 import sys
+import uuid
 
 # Uygulama import edilmeden önce ayarlanmalı (app.database ve app.main import anında bağlantı kurar).
 # setdefault değil, doğrudan atama: yerel .env içindeki gerçek DATABASE_URL testlerde asla kullanılmamalı.
@@ -28,6 +29,7 @@ from app.database import Base, get_db
 from app.main import app
 
 TEST_SIFRE = "123456"
+ORNEK_PDF = b"%PDF-1.4\n%%EOF\n"
 
 # seed.py'deki test kullanıcılarıyla aynı yapı (öğrenci işleri hesabında bölüm/dönem bilerek boş)
 TEST_KULLANICILARI = {
@@ -77,6 +79,15 @@ ORNEK_DILEKCE = {
         }
     ],
 }
+
+
+@pytest.fixture(autouse=True)
+def yukleme_dizini(tmp_path, monkeypatch):
+    """Testlerde yüklenen belgeler her test için ayrı geçici klasöre yazılır (proje klasörüne asla)."""
+    dizin = tmp_path / "uploads"
+    monkeypatch.setenv("UPLOAD_DIR", str(dizin))
+    monkeypatch.delenv("MAX_DOSYA_MB", raising=False)
+    return dizin
 
 
 @pytest.fixture()
@@ -139,10 +150,38 @@ def yetki(login):
 
 
 @pytest.fixture()
-def dilekce_olustur(client, yetki):
-    """Verilen öğrenci adına API üzerinden dilekçe oluşturup yanıt JSON'unu döndüren yardımcı."""
+def belge_ekle(db_session, yukleme_dizini):
+    """Dilekçeye doğrudan (API'yi ve durum kuralını atlayarak) belge kaydı ve diskte dosyası ekler.
 
-    def _olustur(ogrenci="ogrenci", ders_sayisi=1):
+    Tür verilmezse kesinleştirme için zorunlu iki belge (transkript, ders içeriği) eklenir.
+    dosya_yaz=False ise yalnızca veritabanı kaydı oluşturulur (dosyası kaybolmuş belge senaryosu).
+    """
+
+    def _ekle(dilekce_id, *turler, dosya_yaz=True):
+        belgeler = []
+        for tur in turler or (models.DosyaTurEnum.transkript, models.DosyaTurEnum.ders_icerigi):
+            goreli_yol = f"petitions/{dilekce_id}/{uuid.uuid4().hex}.pdf"
+            if dosya_yaz:
+                yol = yukleme_dizini / goreli_yol
+                yol.parent.mkdir(parents=True, exist_ok=True)
+                yol.write_bytes(ORNEK_PDF)
+            belge = models.Document(petition_id=dilekce_id, tur=tur, dosya_adi=f"{tur.name}.pdf", dosya_yolu=goreli_yol)
+            db_session.add(belge)
+            belgeler.append(belge)
+        db_session.commit()
+        return belgeler
+
+    return _ekle
+
+
+@pytest.fixture()
+def dilekce_olustur(client, yetki, belge_ekle):
+    """Verilen öğrenci adına API üzerinden dilekçe oluşturup yanıt JSON'unu döndüren yardımcı.
+
+    belgeli=True ise kesinleştirme için zorunlu iki belge de eklenir.
+    """
+
+    def _olustur(ogrenci="ogrenci", ders_sayisi=1, belgeli=False):
         ornek_ders = ORNEK_DILEKCE["dersler"][0]
         dersler = [
             {**ornek_ders, "kaynak_ders_kodu": f"CENG10{i + 1}", "hedef_ders_kodu": f"BM10{i + 1}"}
@@ -151,6 +190,8 @@ def dilekce_olustur(client, yetki):
         govde = {**ORNEK_DILEKCE, "dersler": dersler}
         res = client.post("/petitions/", json=govde, headers=yetki(ogrenci))
         assert res.status_code == 201, res.text
+        if belgeli:
+            belge_ekle(res.json()["id"])
         return res.json()
 
     return _olustur

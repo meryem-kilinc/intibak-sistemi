@@ -5,11 +5,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
-from app.models import Petition, PetitionCourse, User, DurumEnum, KararEnum, RolEnum
+from app.models import Document, DosyaTurEnum, Petition, PetitionCourse, User, DurumEnum, KararEnum, RolEnum
+from app.core import dosyalar
 from app.core.etiketler import (
     EK_BILGI_DURUMU,
     EK_BILGI_ETIKETI,
     GEREKCE_ZORUNLU_KARARLAR,
+    belge_turu_kodu,
     durum_coz,
     karar_coz,
 )
@@ -286,6 +288,27 @@ def _nihai_durum(kararlar: List[Optional[KararEnum]]) -> DurumEnum:
     return DurumEnum.kismen_onaylandi
 
 
+# Kesinleştirmeden önce dilekçede bulunması gereken belgeler
+ZORUNLU_BELGE_TURLERI = (DosyaTurEnum.transkript, DosyaTurEnum.ders_icerigi)
+
+
+def _eksik_zorunlu_belgeler(db: Session, petition_id: int) -> List[str]:
+    """Dilekçede bulunmayan zorunlu belge türlerini frontend anahtarlarıyla döner.
+
+    Yalnızca bu dilekçeye ait belge kayıtları sayılır. Kaydı olduğu hâlde dosyası sunucuda
+    bulunmayan (silinmiş veya yükleme klasörü dışını gösteren) belge de eksik kabul edilir.
+    """
+    belgeler = db.query(Document).filter(Document.petition_id == petition_id).all()
+    mevcut_turler = {
+        belge.tur for belge in belgeler
+        if dosyalar.dosya_yolunu_coz(belge.dosya_yolu) is not None
+    }
+    for belge in belgeler:
+        if belge.tur not in mevcut_turler:
+            logger.warning("Belge %s (dilekçe %s) kaydı var ancak dosyası bulunamadı", belge.id, petition_id)
+    return [belge_turu_kodu(tur) for tur in ZORUNLU_BELGE_TURLERI if tur not in mevcut_turler]
+
+
 @router.put(
     "/{id}/degerlendirme",
     response_model=DegerlendirmeResponse,
@@ -293,7 +316,8 @@ def _nihai_durum(kararlar: List[Optional[KararEnum]]) -> DurumEnum:
     description=(
         "Ders kararlarını kaydeder. `islem`: 'taslak' (kararlar kaydedilir, dilekçe kesinleşmez), "
         f"'ek_bilgi' (öğrenciden ek belge istenir, durum '{EK_BILGI_ETIKETI}' olur), "
-        "'kesinlestir' (nihai durum ders kararlarından hesaplanır, değerlendirme kilitlenir). "
+        "'kesinlestir' (nihai durum ders kararlarından hesaplanır, değerlendirme kilitlenir; "
+        "transkript ve ders içerikleri belgeleri yüklenmiş olmalıdır). "
         "Değerlendiren öğretim elemanı JWT'den alınır."
     ),
 )
@@ -360,6 +384,15 @@ def degerlendir(
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=f"Kesinleştirmek için bütün derslere karar verilmelidir. Karar bekleyen dersler: {bekleyen}.",
+                )
+            eksik_belgeler = _eksik_zorunlu_belgeler(db, petition.id)
+            if eksik_belgeler:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        "Kesinleştirmek için transkript ve ders içerikleri belgeleri yüklenmiş olmalıdır. "
+                        f"Eksik veya dosyası sunucuda bulunamayan belgeler: {eksik_belgeler}."
+                    ),
                 )
 
         # ── Doğrulamalar tamamlandı: değişiklikler uygulanır ──

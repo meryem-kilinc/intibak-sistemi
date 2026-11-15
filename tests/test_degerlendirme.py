@@ -129,7 +129,7 @@ def test_ek_bilgi_icin_en_az_bir_ek_belge_karari_gerekir(client, yetki, dilekce_
 def test_kesinlestirmede_nihai_durum_ders_kararlarindan_hesaplanir(
     client, yetki, dilekce_olustur, db_session, kararlar, beklenen
 ):
-    dilekce = dilekce_olustur(ders_sayisi=3)
+    dilekce = dilekce_olustur(ders_sayisi=3, belgeli=True)
     once = datetime.utcnow()
 
     res = _degerlendir(client, yetki, dilekce["id"], {
@@ -148,7 +148,7 @@ def test_kesinlestirmede_nihai_durum_ders_kararlarindan_hesaplanir(
 
 
 def test_kesinlesen_degerlendirme_ogrenciye_tamamen_gosterilir(client, yetki, dilekce_olustur):
-    dilekce = dilekce_olustur(ders_sayisi=2)
+    dilekce = dilekce_olustur(ders_sayisi=2, belgeli=True)
     _degerlendir(client, yetki, dilekce["id"], {
         "islem": "kesinlestir", "intibak_sinifi": 4, "dersler": _kararlar(dilekce, "uygun", "uygun_degil"),
     })
@@ -163,7 +163,7 @@ def test_kesinlesen_degerlendirme_ogrenciye_tamamen_gosterilir(client, yetki, di
 
 def test_taslaktaki_kararlar_kesinlestirmede_korunur(client, yetki, dilekce_olustur):
     """İstekte gönderilmeyen dersler daha önce kaydedilen kararlarını korur."""
-    dilekce = dilekce_olustur(ders_sayisi=2)
+    dilekce = dilekce_olustur(ders_sayisi=2, belgeli=True)
     _degerlendir(client, yetki, dilekce["id"], {"islem": "taslak", "dersler": _kararlar(dilekce, "uygun", "uygun")})
 
     res = _degerlendir(client, yetki, dilekce["id"], {"islem": "kesinlestir", "intibak_sinifi": 1})
@@ -188,7 +188,7 @@ def test_karar_bekleyen_ders_varken_kesinlestirilemez(client, yetki, dilekce_olu
 
 
 def test_kesinlesen_degerlendirme_degistirilemez(client, yetki, dilekce_olustur):
-    dilekce = dilekce_olustur()
+    dilekce = dilekce_olustur(belgeli=True)
     _degerlendir(client, yetki, dilekce["id"], {
         "islem": "kesinlestir", "intibak_sinifi": 1, "dersler": _kararlar(dilekce, "uygun"),
     })
@@ -316,7 +316,7 @@ def test_taslakta_gerekcesiz_kalan_karar_sonradan_gerekcesiz_tamamlanamaz(client
 
 @pytest.mark.parametrize("islem", ["taslak", "ek_bilgi", "kesinlestir"])
 def test_uygun_karari_gerekcesiz_kaydedilebilir(client, yetki, dilekce_olustur, islem):
-    dilekce = dilekce_olustur(ders_sayisi=2)
+    dilekce = dilekce_olustur(ders_sayisi=2, belgeli=True)
     # ek_bilgi için en az bir ek_belge kararı gerekir
     ikinci = {"karar": "ek_belge", "gerekce": GEREKCE} if islem == "ek_bilgi" else {"karar": "uygun"}
 
@@ -443,12 +443,12 @@ def test_arsivlenmis_dilekce_degerlendirilemez(client, yetki, dilekce_olustur, d
 
 
 def test_veritabani_hatasinda_rollback_ve_ham_mesaj_gizlenir(client, yetki, dilekce_olustur, db_session, monkeypatch):
-    dilekce = dilekce_olustur()
+    dilekce = dilekce_olustur(belgeli=True)
 
     def bozuk_commit():
         raise OperationalError("UPDATE petitions ...", {}, Exception("GIZLI_HAM_VERITABANI_MESAJI"))
 
-    # context(): yalnızca commit yaması geri alınır
+    # context(): yalnızca commit yaması geri alınır (autouse UPLOAD_DIR ayarı korunur)
     with monkeypatch.context() as m:
         m.setattr(db_session, "commit", bozuk_commit)
         res = _degerlendir(client, yetki, dilekce["id"], {
@@ -505,11 +505,135 @@ def test_patch_hoca_disindaki_rollere_kapali(client, yetki, dilekce_olustur, rol
     assert res.status_code == 403
 
 
+# ── Kesinleştirme öncesi zorunlu belgeler ─────────────────────────────────────
+
+from app.models import Document, DosyaTurEnum  # noqa: E402
+
+
+def _kesinlestir(client, yetki, dilekce, *kararlar):
+    return _degerlendir(client, yetki, dilekce["id"], {
+        "islem": "kesinlestir", "intibak_sinifi": 2, "dersler": _kararlar(dilekce, *(kararlar or ("uygun",))),
+    })
+
+
+def _degismedi(db_session, dilekce_id, durum=DurumEnum.beklemede, degerlendirme_durumu=None):
+    """Başarısız kesinleştirmeden sonra dilekçenin ve ders kararlarının değişmediğini doğrular."""
+    db_session.expire_all()
+    kayit = db_session.get(Petition, dilekce_id)
+    assert kayit.durum is durum
+    assert kayit.degerlendirme_durumu == degerlendirme_durumu
+    assert kayit.degerlendirme_tarihi is None
+    assert kayit.degerlendiren_id is None or degerlendirme_durumu is not None
+    return kayit
+
+
+def test_iki_belge_mevcutken_kesinlestirme_basarili(client, yetki, dilekce_olustur):
+    dilekce = dilekce_olustur(belgeli=True)
+
+    res = _kesinlestir(client, yetki, dilekce)
+
+    assert res.status_code == 200, res.text
+    assert res.json()["degerlendirme_durumu"] == "kesin"
+    assert res.json()["durum"] == "Onaylandı"
+
+
+@pytest.mark.parametrize("mevcut, eksik", [
+    (DosyaTurEnum.ders_icerigi, "transkript"),
+    (DosyaTurEnum.transkript, "ders_icerikleri"),
+])
+def test_eksik_belgeyle_kesinlestirme_reddedilir(client, yetki, dilekce_olustur, belge_ekle, db_session, mevcut, eksik):
+    dilekce = dilekce_olustur()
+    belge_ekle(dilekce["id"], mevcut)
+
+    res = _kesinlestir(client, yetki, dilekce)
+
+    assert res.status_code == 422
+    assert eksik in res.json()["detail"]
+    kayit = _degismedi(db_session, dilekce["id"])
+    assert kayit.intibak_sinifi is None
+    assert kayit.dersler[0].karar is KararEnum.bekliyor
+
+
+def test_hic_belge_yokken_kesinlestirme_reddedilir(client, yetki, dilekce_olustur, db_session):
+    dilekce = dilekce_olustur()
+
+    res = _kesinlestir(client, yetki, dilekce)
+
+    assert res.status_code == 422
+    assert "transkript" in res.json()["detail"] and "ders_icerikleri" in res.json()["detail"]
+    _degismedi(db_session, dilekce["id"])
+
+
+def test_basarisiz_kesinlestirmede_taslak_degerlendirme_degismez(client, yetki, dilekce_olustur, db_session):
+    """Önceden kaydedilmiş taslak, başarısız kesinleştirme denemesinden sonra olduğu gibi kalır."""
+    dilekce = dilekce_olustur(ders_sayisi=2)
+    _degerlendir(client, yetki, dilekce["id"], {
+        "islem": "taslak", "intibak_sinifi": 1, "hoca_notu": "Taslak not",
+        "dersler": _kararlar(dilekce, "uygun_degil", None),
+    })
+
+    res = _degerlendir(client, yetki, dilekce["id"], {
+        "islem": "kesinlestir", "intibak_sinifi": 3, "hoca_notu": "Kesin not",
+        "dersler": _kararlar(dilekce, "uygun", "uygun"),
+    })
+
+    assert res.status_code == 422
+    kayit = _degismedi(db_session, dilekce["id"], durum=DurumEnum.inceleniyor, degerlendirme_durumu="taslak")
+    assert kayit.intibak_sinifi == "1"
+    assert kayit.hoca_notu == "Taslak not"
+    assert sorted(d.karar for d in kayit.dersler) == sorted([KararEnum.uygun_degil, KararEnum.bekliyor])
+    assert db_session.query(Document).count() == 0
+
+
+def test_dosyasi_sunucuda_olmayan_belge_eksik_sayilir(client, yetki, dilekce_olustur, belge_ekle, db_session):
+    dilekce = dilekce_olustur()
+    belge_ekle(dilekce["id"], DosyaTurEnum.transkript)
+    belge_ekle(dilekce["id"], DosyaTurEnum.ders_icerigi, dosya_yaz=False)
+
+    res = _kesinlestir(client, yetki, dilekce)
+
+    assert res.status_code == 422
+    assert "ders_icerikleri" in res.json()["detail"]
+    assert "transkript" not in res.json()["detail"].split("belgeler:")[1]
+    _degismedi(db_session, dilekce["id"])
+
+
+def test_yukleme_klasoru_disini_gosteren_belge_eksik_sayilir(client, yetki, dilekce_olustur, belge_ekle, db_session):
+    dilekce = dilekce_olustur()
+    transkript, _ = belge_ekle(dilekce["id"])
+    transkript.dosya_yolu = "../../conftest.py"
+    db_session.commit()
+
+    res = _kesinlestir(client, yetki, dilekce)
+
+    assert res.status_code == 422
+    assert "transkript" in res.json()["detail"]
+
+
+def test_baska_dilekcenin_belgeleri_sayilmaz(client, yetki, dilekce_olustur, db_session):
+    dilekce = dilekce_olustur()
+    dilekce_olustur(ogrenci="ogrenci2", belgeli=True)  # belgeler başka dilekçede
+
+    res = _kesinlestir(client, yetki, dilekce)
+
+    assert res.status_code == 422
+    _degismedi(db_session, dilekce["id"])
+
+
+@pytest.mark.parametrize("islem", ["taslak", "ek_bilgi"])
+def test_taslak_ve_ek_bilgide_belge_kontrolu_yapilmaz(client, yetki, dilekce_olustur, islem):
+    dilekce = dilekce_olustur()  # belgesiz
+
+    res = _degerlendir(client, yetki, dilekce["id"], {"islem": islem, "dersler": _kararlar(dilekce, "ek_belge")})
+
+    assert res.status_code == 200, res.text
+
+
 # ── hoca_notu (öğrenciye gösterilen genel açıklama) ve gerekce ────────────────
 
 @pytest.mark.parametrize("islem", ["taslak", "ek_bilgi", "kesinlestir"])
 def test_hoca_notu_ogrenci_yanitinda_gorunur(client, yetki, dilekce_olustur, islem):
-    dilekce = dilekce_olustur()
+    dilekce = dilekce_olustur(belgeli=True)
     not_metni = "Başvurunuz incelendi, eksik belgeler nedeniyle iade edilmiştir."
     karar = "uygun" if islem == "kesinlestir" else "ek_belge"
     res = _degerlendir(client, yetki, dilekce["id"], {
@@ -539,7 +663,7 @@ def test_patch_ile_yazilan_hoca_notu_ogrenciye_gorunur(client, yetki, dilekce_ol
 
 
 def test_hoca_notu_guncellemesi_ders_gerekcelerini_degistirmez(client, yetki, dilekce_olustur, db_session):
-    dilekce = dilekce_olustur(ders_sayisi=2)
+    dilekce = dilekce_olustur(ders_sayisi=2, belgeli=True)
     _degerlendir(client, yetki, dilekce["id"], {"islem": "taslak", "dersler": _kararlar(dilekce, "uygun_degil", "ek_belge")})
 
     # Yalnızca hoca_notu gönderilir; dersler istekte yok
@@ -589,7 +713,7 @@ def test_arsivlenmemis_dilekcede_patch_calisir(client, yetki, dilekce_olustur, d
 
 
 def test_patch_kesinlesmis_arsivlenmemis_dilekcede_409_korunur(client, yetki, dilekce_olustur):
-    dilekce = dilekce_olustur()
+    dilekce = dilekce_olustur(belgeli=True)
     _degerlendir(client, yetki, dilekce["id"], {
         "islem": "kesinlestir", "intibak_sinifi": 1, "dersler": _kararlar(dilekce, "uygun"),
     })

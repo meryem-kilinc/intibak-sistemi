@@ -99,3 +99,29 @@ def test_bekliyor_karari_null_olarak_doner():
 def test_gecersiz_karar_kodu_reddedilir(gecersiz):
     with pytest.raises(ValueError):
         karar_coz(gecersiz)
+
+
+# ── Belge türleri ─────────────────────────────────────────────────────────────
+
+from app.core.etiketler import belge_turu_coz, belge_turu_kodu  # noqa: E402
+from app.models import DosyaTurEnum  # noqa: E402
+
+
+@pytest.mark.parametrize("giris, beklenen", [
+    ("transkript", DosyaTurEnum.transkript),
+    ("ders_icerikleri", DosyaTurEnum.ders_icerigi),
+    ("ders_icerigi", DosyaTurEnum.ders_icerigi),
+])
+def test_belge_turu_girisleri_cozulur(giris, beklenen):
+    assert belge_turu_coz(giris) is beklenen
+
+
+def test_belge_turu_frontend_anahtariyla_doner():
+    assert belge_turu_kodu(DosyaTurEnum.transkript) == "transkript"
+    assert belge_turu_kodu(DosyaTurEnum.ders_icerigi) == "ders_icerikleri"
+
+
+@pytest.mark.parametrize("gecersiz", ["diploma", "", "Transkript"])
+def test_gecersiz_belge_turu_reddedilir(gecersiz):
+    with pytest.raises(ValueError):
+        belge_turu_coz(gecersiz)

@@ -11,7 +11,7 @@ Ek Bilgi İste akışı:
 
 from typing import Optional, Union
 
-from app.models import DurumEnum, KararEnum
+from app.models import DosyaTurEnum, DurumEnum, KararEnum
 
 # Ek Bilgi İste akışının backend'deki karşılığı (bu akış için ayrı bir durum değeri yoktur).
 EK_BILGI_DURUMU = DurumEnum.iade_edildi
@@ -81,3 +81,33 @@ def karar_coz(deger: Union[str, KararEnum, None]) -> Optional[KararEnum]:
         return KARAR_KODLARI[deger.strip()]
     gecerli = ", ".join(f"'{kod}'" for kod in KARAR_KODLARI)
     raise ValueError(f"Geçersiz ders kararı: '{deger}'. Geçerli değerler: {gecerli} veya null.")
+
+
+# ── Belge türleri ─────────────────────────────────────────────────────────────
+# Frontend belge anahtarları: 'transkript' ve 'ders_icerikleri' (backend: DosyaTurEnum.ders_icerigi).
+BELGE_TURU_KODLARI = {
+    DosyaTurEnum.transkript: "transkript",
+    DosyaTurEnum.ders_icerigi: "ders_icerikleri",
+}
+
+_BELGE_TURU_GIRISLERI = {}
+for _tur in DosyaTurEnum:
+    _BELGE_TURU_GIRISLERI[_tur.name] = _tur
+    _BELGE_TURU_GIRISLERI[_tur.value] = _tur
+for _tur, _kod in BELGE_TURU_KODLARI.items():
+    _BELGE_TURU_GIRISLERI[_kod] = _tur
+
+
+def belge_turu_kodu(tur: DosyaTurEnum) -> str:
+    """Backend belge türünü frontend anahtarına çevirir (ders_icerigi -> 'ders_icerikleri')."""
+    return BELGE_TURU_KODLARI[DosyaTurEnum(tur)]
+
+
+def belge_turu_coz(deger: Union[str, DosyaTurEnum]) -> DosyaTurEnum:
+    """Frontend anahtarını ('transkript', 'ders_icerikleri') veya enum adını backend belge türüne çevirir."""
+    if isinstance(deger, DosyaTurEnum):
+        return deger
+    if isinstance(deger, str) and deger.strip() in _BELGE_TURU_GIRISLERI:
+        return _BELGE_TURU_GIRISLERI[deger.strip()]
+    gecerli = ", ".join(f"'{kod}'" for kod in BELGE_TURU_KODLARI.values())
+    raise ValueError(f"Geçersiz belge türü: '{deger}'. Geçerli değerler: {gecerli}.")

@@ -137,10 +137,14 @@ Backend kodları ile frontend etiketleri arasındaki dönüşümler tek bir yerd
 | `GET` | `/petitions/` | `hoca`, `ogrenci_isleri` | Tüm dilekçeleri listeler (isteğe bağlı `durum` filtresiyle) |
 | `GET` | `/petitions/{id}` | Korumalı | Dilekçe detayı (öğrenci: yalnızca kendi, personel: tümü) |
 | `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi yalnızca `İnceleniyor` durumuna alır. Nihai kararlar ve `Ek Bilgi İstendi` bu endpoint ile verilemez (422); kesinleşmiş dilekçe için 409 döner. |
-| `PUT` | `/petitions/{id}/degerlendirme` | `hoca` | Ders kararlarını kaydeder. `islem`: `taslak`, `ek_bilgi` (durum `Ek Bilgi İstendi` / `iade_edildi`) veya `kesinlestir` (nihai durum ders kararlarından hesaplanır, intibak sınıfı 1-4 zorunlu). `uygun_degil` ve `ek_belge` kararlarında gerekçe `ek_bilgi` ve `kesinlestir` işlemlerinde zorunludur, `taslak`ta değildir. Değerlendiren JWT'den alınır. |
+| `PUT` | `/petitions/{id}/degerlendirme` | `hoca` | Ders kararlarını kaydeder. `islem`: `taslak`, `ek_bilgi` (durum `Ek Bilgi İstendi` / `iade_edildi`) veya `kesinlestir` (nihai durum ders kararlarından hesaplanır, intibak sınıfı 1-4 zorunlu, transkript ve ders içerikleri belgeleri yüklenmiş olmalı; eksikse 422). `uygun_degil` ve `ek_belge` kararlarında gerekçe `ek_bilgi` ve `kesinlestir` işlemlerinde zorunludur, `taslak`ta değildir. Değerlendiren JWT'den alınır. |
+| `POST` | `/petitions/{id}/documents` | `ogrenci` (yalnızca kendi dilekçesi) | `multipart/form-data` ile belge yükler (`tur`: `transkript` veya `ders_icerikleri`, `dosya`: PDF/JPG/PNG, en fazla `MAX_DOSYA_MB`). Aynı türde belge varsa yenisi eskisinin yerine geçer (200); yeni belgede 201. Yalnızca `Beklemede` ve `Ek Bilgi İstendi` durumundaki, arşivlenmemiş dilekçelere yüklenebilir; diğer durumlarda 409. |
+| `GET` | `/petitions/{id}/documents` | Dilekçe sahibi öğrenci, `hoca`, `ogrenci_isleri` | Dilekçenin belgelerini listeler. Sunucudaki dosya yolu gösterilmez; her belge için `indirme_url` döner. |
+| `GET` | `/petitions/{id}/documents/{document_id}/download` | Listeleme ile aynı | Belgeyi indirir. Belge bu dilekçeye ait değilse veya dosya sunucuda yoksa 404. |
 
 Öğrenci kendi dilekçesini görüntülerken öğretim elemanının taslak kararlarını görmez: kesinleşmiş değerlendirmede bütün kararlar ve intibak sınıfı, ek bilgi istendiğinde yalnızca `ek_belge` kararı verilen dersler ve gerekçeleri gösterilir.
 
+**Belge saklama:** Dosyalar `UPLOAD_DIR/petitions/<dilekçe_id>/<uuid>.<uzantı>` yoluna kaydedilir (`UPLOAD_DIR` varsayılanı proje kökündeki `uploads/`, git'e eklenmez). Veritabanındaki `dosya_yolu` bu klasöre göre göreli yoldur; kullanıcının dosya adı yalnızca indirme adı olarak `dosya_adi` alanında tutulur. Uzantı, MIME türü ve dosyanın ilk baytları (PDF/JPG/PNG imzası) birlikte doğrulanır.
 
 - **Swagger UI Dokümantasyonu:** `http://localhost:8000/docs`
 - **ReDoc Dokümantasyonu:** `http://localhost:8000/redoc`
@@ -191,6 +195,7 @@ JWT_ALGORITHM=HS256
 
 - `DATABASE_URL` biçimi: `postgresql://<kullanıcı>:<şifre>@<sunucu>:<port>/<veritabanı>`. `intibak` veritabanı PostgreSQL'de önceden oluşturulmuş olmalıdır.
 - `ACCESS_TOKEN_EXPIRE_MINUTES` isteğe bağlıdır; verilmezse token süresi 60 dakikadır.
+- `UPLOAD_DIR` ve `MAX_DOSYA_MB` isteğe bağlıdır; verilmezse belgeler proje kökündeki `uploads/` klasörüne kaydedilir ve dosya boyutu en fazla 10 MB olabilir. Göreli `UPLOAD_DIR` (ör. `./uploads`) uygulamanın başlatıldığı klasöre değil proje köküne göre çözülür; mutlak yol aynen kullanılır.
 - Yukarıdakiler yalnızca örnek değerlerdir. `.env` dosyası `.gitignore` ile hariç tutulur; gerçek şifreler ve gizli anahtarlar GitHub'a gönderilmemelidir.
 
 ### 4. Tabloların Oluşturulması ve Seed Verilerinin Yüklenmesi
@@ -285,12 +290,15 @@ intibak-sistemi/
 │   ├── core/
 │   │   ├── security.py      # Şifre doğrulama, JWT üretimi
 │   │   ├── deps.py          # get_current_user, rol tabanlı bağımlılıklar
-│   │   └── etiketler.py     # Backend kodu ↔ frontend etiketi dönüşümleri
+│   │   ├── etiketler.py     # Backend kodu ↔ frontend etiketi dönüşümleri
+│   │   └── dosyalar.py      # Belge doğrulama ve disk üzerinde saklama
 │   ├── routers/
 │   │   ├── auth.py          # /auth/login, /auth/me
+│   │   ├── documents.py     # /petitions/{id}/documents endpoint'leri
 │   │   └── petitions.py     # /petitions/* endpoint'leri
 │   ├── schemas/
 │   │   ├── auth.py          # LoginRequest, Token, UserResponse, LoginResponse
+│   │   ├── documents.py     # DocumentResponse
 │   │   └── petitions.py     # PetitionCreate, PetitionResponse, ...
 │   ├── database.py          # SQLAlchemy bağlantısı
 │   ├── models.py            # ORM modelleri ve Enum'lar
@@ -300,6 +308,7 @@ intibak-sistemi/
 │   ├── test_auth.py         # /auth/login ve /auth/me testleri
 │   ├── test_degerlendirme.py # PUT /degerlendirme ve PATCH /status sınırları
 │   ├── test_dilekce_olusturma.py # POST /petitions/ hata yönetimi
+│   ├── test_documents.py    # Belge yükleme, listeleme, indirme ve değiştirme
 │   ├── test_ek_bilgi.py     # Ek Bilgi İste akışı
 │   └── test_etiketler.py    # Durum ve karar eşleştirmeleri
 ├── src/                     # React frontend (pages, components, services, utils)

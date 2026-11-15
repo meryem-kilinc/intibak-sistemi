@@ -144,7 +144,7 @@ def test_gecersiz_durum_filtresi_422(client, yetki):
 
 @pytest.mark.parametrize("karar, sonuc", [("uygun", "Onaylandı"), ("uygun_degil", "Reddedildi")])
 def test_hoca_ek_bilgiden_sonra_kesinlestirebilir(client, yetki, dilekce_olustur, karar, sonuc):
-    dilekce = dilekce_olustur()
+    dilekce = dilekce_olustur(belgeli=True)
     _ek_bilgi_iste(client, yetki, dilekce)
 
     res = _degerlendir(

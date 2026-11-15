@@ -71,6 +71,16 @@ def require_hoca(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
+def require_ogrenci_isleri(current_user: User = Depends(get_current_user)) -> User:
+    """Yalnızca öğrenci işleri rolündeki kullanıcıların erişimine izin verir."""
+    if current_user.rol != RolEnum.ogrenci_isleri:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu işlem yalnızca öğrenci işleri tarafından gerçekleştirilebilir.",
+        )
+    return current_user
+
+
 def require_staff(current_user: User = Depends(get_current_user)) -> User:
     """Yalnızca hoca veya öğrenci işleri rolündeki personelin erişimine izin verir."""
     if current_user.rol not in [RolEnum.hoca, RolEnum.ogrenci_isleri]:

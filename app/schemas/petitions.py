@@ -115,6 +115,9 @@ class PetitionResponse(BaseModel):
     degerlendirme_durumu: Optional[str] = None
     degerlendirme_tarihi: Optional[datetime] = None
     degerlendiren_id: Optional[int] = None
+    arsivlendi: bool = False
+    arsivlenme_tarihi: Optional[datetime] = None
+    arsivleyen_id: Optional[int] = None
     olusturma_tarihi: datetime
     guncelleme_tarihi: datetime
     dersler: List[PetitionCourseResponse] = []

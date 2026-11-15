@@ -136,8 +136,9 @@ Backend kodları ile frontend etiketleri arasındaki dönüşümler tek bir yerd
 | `GET` | `/petitions/mine` | `ogrenci` | Öğrencinin yalnızca kendi dilekçelerini listeler (kanonik endpoint) |
 | `GET` | `/petitions/` | `hoca`, `ogrenci_isleri` | Tüm dilekçeleri listeler (isteğe bağlı `durum` filtresiyle) |
 | `GET` | `/petitions/{id}` | Korumalı | Dilekçe detayı (öğrenci: yalnızca kendi, personel: tümü) |
-| `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi yalnızca `İnceleniyor` durumuna alır. Nihai kararlar ve `Ek Bilgi İstendi` bu endpoint ile verilemez (422); kesinleşmiş dilekçe için 409 döner. |
+| `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi yalnızca `İnceleniyor` durumuna alır. Nihai kararlar ve `Ek Bilgi İstendi` bu endpoint ile verilemez (422); arşivlenmiş veya kesinleşmiş dilekçe için 409 döner. |
 | `PUT` | `/petitions/{id}/degerlendirme` | `hoca` | Ders kararlarını kaydeder. `islem`: `taslak`, `ek_bilgi` (durum `Ek Bilgi İstendi` / `iade_edildi`) veya `kesinlestir` (nihai durum ders kararlarından hesaplanır, intibak sınıfı 1-4 zorunlu, transkript ve ders içerikleri belgeleri yüklenmiş olmalı; eksikse 422). `uygun_degil` ve `ek_belge` kararlarında gerekçe `ek_bilgi` ve `kesinlestir` işlemlerinde zorunludur, `taslak`ta değildir. Değerlendiren JWT'den alınır. |
+| `POST` | `/petitions/{id}/arsiv` | `ogrenci_isleri` | Değerlendirmesi kesinleşmiş dilekçeyi arşivler (`arsivlendi`, `arsivlenme_tarihi`, `arsivleyen_id` JWT'den). Nihai karar durumu ve belgeler değişmez. Kesinleşmemiş veya zaten arşivlenmiş dilekçede 409. |
 | `POST` | `/petitions/{id}/documents` | `ogrenci` (yalnızca kendi dilekçesi) | `multipart/form-data` ile belge yükler (`tur`: `transkript` veya `ders_icerikleri`, `dosya`: PDF/JPG/PNG, en fazla `MAX_DOSYA_MB`). Aynı türde belge varsa yenisi eskisinin yerine geçer (200); yeni belgede 201. Yalnızca `Beklemede` ve `Ek Bilgi İstendi` durumundaki, arşivlenmemiş dilekçelere yüklenebilir; diğer durumlarda 409. |
 | `GET` | `/petitions/{id}/documents` | Dilekçe sahibi öğrenci, `hoca`, `ogrenci_isleri` | Dilekçenin belgelerini listeler. Sunucudaki dosya yolu gösterilmez; her belge için `indirme_url` döner. |
 | `GET` | `/petitions/{id}/documents/{document_id}/download` | Listeleme ile aynı | Belgeyi indirir. Belge bu dilekçeye ait değilse veya dosya sunucuda yoksa 404. |
@@ -260,14 +261,22 @@ python -m pytest tests -v
 ## 📋 Test Durumu
 
 > ⚠️ **Test Durumu Bilgilendirmesi:**
-> - **Repodaki Otomatik Testler (`tests/`, pytest):**
->   - **Authentication (`tests/test_auth.py`):** 12/12 test başarılı (öğrenci, öğretim elemanı ve öğrenci işleri girişi, yanlış şifre ve kayıtlı olmayan e-posta 401, `token` ile `access_token` eşitliği, login yanıtındaki kullanıcı bilgileri, `/auth/me` yanıtında `bolum` ve `donem`, geçersiz token 401, tokensız erişim 401).
-> - **Önceki Otomatik Testler (henüz repoya taşınmamış betikler, TestClient & in-memory SQLite):**
->   - **Authentication:** 5/5 test başarılı (doğru login 200, yanlış şifre 401, geçerli token 200, geçersiz token 401, eksik token 401).
->   - **Dilekçe Yönetimi:** 18/18 test başarılı (öğrenci dilekçe oluşturma 201, hoca/öğrenci işleri oluşturma engeli 403, `/petitions/mine` izolasyonu, başka öğrencinin dilekçesine erişim engeli 403, personel listeleme 200, durum filtreleme, olmayan kayıt 404, yetkisiz durum güncelleme 403, `Beklemede` kararı 422, hoca onayı 200, tokensız erişim 401).
->   - Bu 23 test, AUTH güncellemesinden sonra yeniden çalıştırılmış ve tamamı geçmiştir. Dilekçe testlerinin `tests/` klasörüne taşınması planlanmaktadır.
+> - **Repodaki Otomatik Testler (`tests/`, pytest):** Son tam çalıştırmada **289/289 test başarılı** (0 başarısız, 0 atlanan). Komut: `python -m pytest tests` (proje kök dizininde).
+>   - Testler yalnızca **izole in-memory SQLite** veritabanı üzerinde çalışır; her test için ayrı veritabanı ve ayrı geçici yükleme klasörü (`tmp_path`) kullanılır. PostgreSQL'e bağlanılmaz.
+>
+>   | Dosya | Test | Kapsam |
+>   | :--- | ---: | :--- |
+>   | `test_auth.py` | 12 | Giriş, token, `/auth/me` |
+>   | `test_dilekce_olusturma.py` | 3 | `POST /petitions/` hata yönetimi (ham hata mesajı dönmez, rollback) |
+>   | `test_degerlendirme.py` | 99 | `PUT /degerlendirme` (taslak, ek bilgi, kesinleştirme, zorunlu belgeler), `PATCH /status`, `hoca_notu`, ders sırası |
+>   | `test_ek_bilgi.py` | 20 | Ek Bilgi İste akışı ve öğrenci görünürlüğü |
+>   | `test_documents.py` | 89 | Belge yükleme, listeleme, indirme, değiştirme, durum kuralları, `UPLOAD_DIR` çözümleme |
+>   | `test_arsiv.py` | 27 | `POST /arsiv` ve arşivlenmiş dilekçe kısıtları |
+>   | `test_etiketler.py` | 39 | Durum, karar ve belge türü eşleştirmeleri |
+>
+> - **Repoda olmayan eski betikler:** Antigravity oturumundaki 23 betik (5 AUTH + 18 dilekçe) artık güncel değildir. Dilekçe betiklerinden "hoca onayı" testi, nihai kararların `PATCH /status` yerine `PUT /degerlendirme` ile verilmesi kuralı nedeniyle bilerek başarısız olur. Kapsadıkları senaryolar `tests/` altındaki testlere taşınmıştır.
 > - **Canlı Entegrasyon Testleri (Gerçek PostgreSQL & Swagger UI):**
->   - Gerçek yerel PostgreSQL ve Swagger arayüzü (`/docs`) üzerinden uçtan uca testler **henüz tamamlanmamıştır**. Swagger testleri Miray tarafından gerçekleştirilecektir.
+>   - Gerçek yerel PostgreSQL ve Swagger arayüzü (`/docs`) üzerinden uçtan uca testler **henüz yapılmamıştır**. Swagger testleri Miray tarafından gerçekleştirilecektir.
 
 ---
 
@@ -305,6 +314,7 @@ intibak-sistemi/
 │   └── main.py              # FastAPI uygulama giriş noktası
 ├── tests/
 │   ├── conftest.py          # İzole SQLite test veritabanı ve ortak fixture'lar
+│   ├── test_arsiv.py        # POST /petitions/{id}/arsiv
 │   ├── test_auth.py         # /auth/login ve /auth/me testleri
 │   ├── test_degerlendirme.py # PUT /degerlendirme ve PATCH /status sınırları
 │   ├── test_dilekce_olusturma.py # POST /petitions/ hata yönetimi

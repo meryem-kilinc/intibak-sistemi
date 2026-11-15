@@ -26,6 +26,7 @@ from app.schemas.petitions import (
 from app.core.deps import (
     get_current_user,
     require_ogrenci,
+    require_ogrenci_isleri,
     require_hoca,
     require_staff,
 )
@@ -227,7 +228,7 @@ def get_petition_detail(
     description=(
         "Dilekçeyi 'İnceleniyor' durumuna alır. Nihai kararlar (Onaylandı, Reddedildi, Kısmen Onaylandı) "
         f"ve '{EK_BILGI_ETIKETI}' kararı bu endpoint ile verilemez; PUT /petitions/{{id}}/degerlendirme kullanılır. "
-        "Değerlendirmesi kesinleşmiş dilekçe için 409 döner."
+        "Arşivlenmiş veya değerlendirmesi kesinleşmiş dilekçe için 409 döner."
     ),
 )
 @router.put(
@@ -257,6 +258,12 @@ def update_petition_status(
             detail=f"{id} numaralı dilekçe bulunamadı.",
         )
 
+    # Arşiv kontrolü PUT /degerlendirme ve belge yükleme ile aynıdır; hiçbir alan değiştirilmeden 409 döner.
+    if petition.arsivlendi:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Arşivlenmiş dilekçenin durumu değiştirilemez.",
+        )
     if petition.degerlendirme_durumu == DEGERLENDIRME_KESIN:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -431,6 +438,70 @@ def degerlendir(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Değerlendirme kaydedilemedi. Lütfen daha sonra tekrar deneyin.",
+        )
+
+    return (
+        db.query(Petition)
+        .options(joinedload(Petition.dersler), joinedload(Petition.ogrenci))
+        .filter(Petition.id == id)
+        .populate_existing()
+        .first()
+    )
+
+
+@router.post(
+    "/{id}/arsiv",
+    response_model=PetitionResponse,
+    summary="Dilekçeyi Arşivle (Yalnızca Öğrenci İşleri)",
+    description=(
+        "Değerlendirmesi kesinleşmiş dilekçeyi arşivler. Dilekçenin nihai karar durumu değişmez; "
+        "yalnızca arsivlendi, arsivlenme_tarihi ve arsivleyen_id alanları kaydedilir. Arşivleyen JWT'den alınır. "
+        "Belgeler silinmez; arşivlenmiş dilekçeye belge yüklenemez ve değerlendirme yapılamaz. "
+        "Kesinleşmemiş veya zaten arşivlenmiş dilekçe için 409 döner."
+    ),
+    responses={404: {"description": "Dilekçe bulunamadı"}, 409: {"description": "Dilekçe arşivlenemez"}},
+)
+def arsivle(
+    id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_ogrenci_isleri),
+):
+    """Arşivlemeyi tek transaction içinde yapar; herhangi bir hatada rollback yapılır."""
+    try:
+        # Eşzamanlı iki arşivleme isteği çakışmasın diye satır kilitlenir (PostgreSQL: SELECT ... FOR UPDATE).
+        petition = db.query(Petition).filter(Petition.id == id).with_for_update().first()
+        if not petition:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"{id} numaralı dilekçe bulunamadı.",
+            )
+        if petition.arsivlendi:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Bu dilekçe zaten arşivlenmiş.",
+            )
+        if petition.degerlendirme_durumu != DEGERLENDIRME_KESIN:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Yalnızca değerlendirmesi kesinleşmiş dilekçeler arşivlenebilir.",
+            )
+
+        # Nihai karar durumu (petition.durum) bilerek değiştirilmez; arşiv bilgisi ayrı alanlarda tutulur.
+        simdi = datetime.utcnow()
+        petition.arsivlendi = True
+        petition.arsivlenme_tarihi = simdi
+        petition.arsivleyen_id = current_user.id
+        petition.guncelleme_tarihi = simdi
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        logger.exception("Dilekçe %s arşivlenirken hata oluştu", id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Dilekçe arşivlenemedi. Lütfen daha sonra tekrar deneyin.",
         )
 
     return (

@@ -2,107 +2,192 @@
 
 Bu proje, üniversitelerde öğrencilerin ders intibak süreçlerini dijitalleştirmek, dilekçe oluşturma ve onay mekanizmasını hızlandırmak amacıyla hazırlanan üç kişilik bir üniversite prototip projesidir.
 
----
-
-## 📌 Projenin Amacı
-
-Öğrencilerin daha önce aldıkları veya eşdeğer saydırmak istedikleri dersler için intibak dilekçesi oluşturabildiği, öğretim elemanlarının veya intibak komisyonunun bu dilekçeleri inceleyerek gerekçeli şekilde onaylayabildiği/reddedebildiği ve öğrenci işleri biriminin tüm süreci izleyip arşivleyebildiği modüler bir web prototipi geliştirmektir.
+> ✅ **İlk prototip tamamlandı ve sunuldu.** Prototip; gerçek PostgreSQL veritabanı ve FastAPI backend'i ile çalışan React arayüzü üzerinden, uçtan uca bir senaryo ile gösterilmiştir (bkz. [Prototip Senaryosu](#-prototip-senaryosu)).
 
 ---
 
-## 🚀 Planlanan Teknolojiler
+## 📌 Projenin Amacı ve Temel Özellikleri
 
-Proje geliştirme sürecinde aşağıdaki teknolojilerin kullanılması hedeflenmektedir:
+Öğrencilerin daha önce aldıkları veya eşdeğer saydırmak istedikleri dersler için intibak dilekçesi oluşturabildiği, öğretim elemanlarının veya intibak komisyonunun bu dilekçeleri ders bazında inceleyip gerekçeli karar verebildiği ve öğrenci işleri biriminin sonuçlanan dilekçeleri arşivleyebildiği modüler bir web prototipidir.
 
-- **Backend:** Python, FastAPI, SQLAlchemy, Pydantic
-- **Veritabanı:** PostgreSQL
-- **Frontend:** React, Vite, JavaScript
-- **Kimlik Doğrulama & Güvenlik:** JWT (JSON Web Tokens), Argon2 (Şifre Hashleme)
-- **Versiyon Kontrolü:** Git & GitHub
-
-> **Not:** Projede Docker kullanımı şu an için zorunlu tutulmamıştır. Ekip kararına ve geliştirme sürecindeki ihtiyaca göre Docker yapılandırması ilerleyen aşamalarda projeye dahil edilecektir.
+### 🔑 Kullanıcı Rolleri ve Yetkiler
+Sistemde üç temel aktör için rol bazlı yetkilendirme modeli benimsenmiştir:
+- **`ogrenci` (Öğrenci):** Sisteme giriş yapabilme, intibak dilekçesi oluşturabilme, transkript ve ders içerikleri belgelerini yükleyebilme, dilekçe durumunu takip edebilme ve kendisinden ek bilgi istendiğinde belgesini güncelleyebilme.
+- **`hoca` (Öğretim Elemanı / İntibak Komisyonu):** Dilekçeleri inceleyebilme; her ders için `uygun` / `uygun_degil` / `ek_belge` kararı ve gerekçe girebilme; değerlendirmeyi taslak olarak kaydedebilme, öğrenciden ek bilgi isteyebilme ve kesinleştirebilme. Dilekçenin nihai durumu (Onaylandı / Kısmen Onaylandı / Reddedildi) ders kararlarından otomatik hesaplanır.
+- **`ogrenci_isleri` (Öğrenci İşleri):** Bütün dilekçeleri görüntüleyebilme ve değerlendirmesi kesinleşmiş dilekçeleri arşivleyebilme. Akademik karar veremez.
 
 ---
 
-## 👥 Ekip Görev Dağılımı
+## 👥 Ekip Katkıları ve Görev Dağılımı
 
-Proje üç kişilik ekip tarafından iş bölümü çerçevesinde yürütülecektir:
+| Üye | Rol | Branch |
+|-----|-----|--------|
+| Miray | Backend, Veritabanı & Entegrasyon | `backend` |
+| Meryem | API, Authentication, Dilekçe / Değerlendirme / Belge / Arşiv API'leri & Testler | `auth-test` |
+| Aslı | Frontend (React/Vite) & API Bağlantısı | `frontend` |
 
-| Ekip Üyesi | Görev Alanı | Sorumluluklar |
-| :--- | :--- | :--- |
-| **Üye 1** | Backend & Veritabanı | FastAPI servis mimarisi, REST API uç noktaları, PostgreSQL veritabanı modellemesi ve SQLAlchemy ORM entegrasyonu |
-| **Üye 2** | Frontend | React ve Vite ile kullanıcı arayüzü tasarımı, form ve dilekçe bileşenleri, API entegrasyonu ve durum yönetimi |
-| **Üye 3** | Güvenlik & Kalite | Argon2 ve JWT tabanlı kimlik doğrulama/yetkilendirme, rol bazlı erişim denetimi (RBAC), başlangıç (seed) verileri ve test senaryoları |
+### Miray – Backend, Veritabanı ve Entegrasyon
+- PostgreSQL veritabanının kurulması ve yapılandırılması
+- SQLAlchemy 2.0 bağlantı motorunun ve `get_db` oturum bağımlılığının oluşturulması
+- `User`, `Petition`, `PetitionCourse` ve `Document` SQLAlchemy modellerinin kodlanması
+- Enum değer listeleri (`RolEnum`, `GelisTuruEnum`, `DurumEnum`, `KararEnum`, `DosyaTurEnum`) ve cascade ilişkilerinin tanımlanması
+- Frontend uyumluluğu için yeni alanların eklenmesi (öğrenci bölüm/dönem, dilekçe telefon/adres/başvuru tarihi, intibak sınıfı, arşiv bilgisi, ders bazlı karar ve gerekçe)
+- Değerlendirme ve arşiv akışı için `degerlendiren_id`, `degerlendirme_durumu`, `degerlendirme_tarihi`, `arsivleyen_id`, `beyan_onayi` alanlarının eklenmesi; `arsivlendi` alanının Boolean'a çevrilmesi
+- Test kullanıcıları ve örnek intibak dilekçesi içeren `seed.py` verilerinin hazırlanması
+- FastAPI backend uygulama iskeletinin ve CORS konfigürasyonunun oluşturulması, `GET /health`
+- **Frontend ve backend kodlarının `backend` dalında birleştirilmesi** ve prototipin gerçek veritabanı ile çalıştırılması
+
+### Meryem – API, Authentication, İş Kuralları ve Testler
+- API sözleşmesinin ve endpoint mimarisinin hazırlanması
+- `passlib` ve `bcrypt==3.2.2` ile şifre doğrulama, `python-jose` ile JWT üretimi ve doğrulaması
+- `HTTPBearer` ile kimlik doğrulama (`get_current_user`) ve rol bazlı yetkilendirme bağımlılıkları (`require_ogrenci`, `require_hoca`, `require_ogrenci_isleri`, `require_staff`)
+- `POST /auth/login` (kullanıcı bilgileriyle birlikte token) ve `GET /auth/me`
+- Dilekçe oluşturma, listeleme ve detay endpoint'leri; öğrenciye taslak kararların gösterilmemesi
+- **Değerlendirme API'si** (`PUT /petitions/{id}/degerlendirme`): taslak, ek bilgi iste ve kesinleştirme; nihai durumun ders kararlarından hesaplanması
+- **Belge API'si**: güvenli belge yükleme, listeleme, indirme ve aynı türdeki belgeyi değiştirme; kesinleştirme öncesi zorunlu belge kontrolü
+- **Arşiv API'si** (`POST /petitions/{id}/arsiv`) ve arşivlenmiş dilekçede değişiklik engelleri
+- Backend kodu ↔ frontend etiketi dönüşümlerinin tek merkezde toplanması (`app/core/etiketler.py`)
+- İzole SQLite üzerinde çalışan **288 otomatik backend testi** (`tests/`)
+
+### Aslı – Frontend ve API Bağlantısı
+- React + Vite + Tailwind CSS ile kullanıcı arayüzü
+- Giriş ekranı, öğrenci paneli, dilekçe formu ve belge yükleme bölümleri
+- Değerlendirici (hoca) paneli: ders bazlı karar, gerekçe, intibak sınıfı ve kesinleştirme ekranı
+- Öğrenci işleri paneli: dilekçe takibi ve arşivleme
+- Dilekçe PDF / yazdırma çıktısı ve komisyon formu yazdırma
+- Frontend'in gerçek API'ye bağlanması: `src/services/api.js` (Axios, otomatik Bearer token, 401'de oturum kapatma), `auth.js`, `petition.js`
+- Rol bazlı sayfa koruması (`ProtectedRoute`)
 
 ---
 
-## 🔑 Hedeflenen Sistem Özellikleri (Roller ve Yetkiler)
+## 🚀 Kullanılan Teknolojiler ve Kütüphaneler
 
-Sistemde üç temel aktör için aşağıdaki özelliklerin geliştirilmesi planlanmaktadır:
-
-1. **Öğrenci:**
-   - Sisteme güvenli giriş yapabilme
-   - Yeni ders intibak dilekçesi oluşturabilme ve ders eşleştirme talebi iletebilme
-   - Gönderilen dilekçenin durumunu (Beklemede, Onaylandı, Reddedildi) anlık takip edebilme
-
-2. **Öğretim Elemanı / İntibak Komisyonu:**
-   - İnceleme bekleyen dilekçeleri listeleyebilme ve detaylarını görüntüleyebilme
-   - Ders eşdeğerliklerini değerlendirebilme
-   - Dilekçeleri onaylayabilme veya gerekçe belirterek reddedebilme
-
-3. **Öğrenci İşleri:**
-   - Komisyon tarafından karara bağlanan dilekçeleri görüntüleyebilme
-   - Onaylanan intibak kararlarını resmi süreçler için listeleyebilme ve arşivleyebilme
+- **Backend Framework:** Python 3.10+, FastAPI (0.111.0), Uvicorn
+- **Veritabanı & ORM:** PostgreSQL, SQLAlchemy (2.0.30), Psycopg2
+- **Veri Doğrulama:** Pydantic (2.7.1), Pydantic-Settings
+- **Kimlik Doğrulama & Güvenlik:** JWT (`python-jose`), şifreleme (`passlib`, `bcrypt==3.2.2`)
+- **Frontend:** React 19, Vite, Tailwind CSS, React Router, Axios
+- **Test:** pytest, httpx (FastAPI TestClient), izole in-memory SQLite
+- **Versiyon Kontrolü & Süreç:** Git & GitHub
 
 ---
 
-## 📂 Planlanan Proje Klasör Yapısı
+## 🗄️ Veritabanı Tabloları ve İlişkileri
 
-Geliştirme süreci başladığında projenin aşağıdaki monorepo dizin mimarisinde yapılandırılması öngörülmektedir:
+Veritabanı yapısı `app/models.py` içinde tanımlanmış SQLAlchemy modellerinden oluşmaktadır:
 
 ```text
-intibak-sistemi/
-├── backend/                  # FastAPI backend uygulaması (planlanan)
-│   ├── app/
-│   │   ├── api/              # API rotaları (endpoints)
-│   │   ├── core/             # Güvenlik, konfigürasyon ve JWT ayarları
-│   │   ├── models/           # SQLAlchemy veritabanı modelleri
-│   │   ├── schemas/          # Pydantic doğrulama şemaları
-│   │   ├── services/         # İş mantığı servisleri
-│   │   └── main.py           # Uygulama giriş noktası
-│   ├── tests/                # Birim ve entegrasyon testleri
-│   └── requirements.txt      # Python bağımlılıkları
-├── frontend/                 # React + Vite frontend uygulaması (planlanan)
-│   ├── src/
-│   │   ├── assets/           # Statik dosyalar
-│   │   ├── components/       # Tekrar kullanılabilir UI bileşenleri
-│   │   ├── pages/            # Sayfa bileşenleri (Öğrenci, Akademisyen, Öğrenci İşleri)
-│   │   ├── services/         # Axios/Fetch API servisleri
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   ├── index.html
-│   ├── package.json          # Node.js bağımlılıkları
-│   └── vite.config.js
-├── docs/                     # Şemalar, dilekçe şablonları ve proje dokümantasyonu (planlanan)
-├── .gitignore                # Git tarafından takip edilmeyecek dosyalar
-└── README.md                 # Proje ana tanıtım ve dokümantasyon dosyası
+  ┌───────────────┐          1 : N          ┌───────────────────┐
+  │     users     │ ───────────────────────< │     petitions     │
+  └───────────────┘ (ondelete CASCADE)      └───────────────────┘
+         │                                     │            │
+         │ rol: Enum                    1 : N  │            │ 1 : N
+         │ (ogrenci, hoca, ogrenci_isleri)     ▼            ▼
+                                ┌───────────────────┐  ┌─────────────┐
+                                │ petition_courses  │  │  documents  │
+                                └───────────────────┘  └─────────────┘
 ```
+
+1. **`users` Tablosu:**
+   - `id` (PK), `ad_soyad`, `email` (Unique), `sifre_hash` (bcrypt)
+   - `rol`: `ogrenci`, `hoca`, `ogrenci_isleri`
+   - `ogrenci_no`, `bolum`, `donem`: Öğrenci bilgileri (yalnızca öğrenciler için)
+
+2. **`petitions` Tablosu:**
+   - `id` (PK), `ogrenci_id` (FK → `users.id`)
+   - `geldigi_universite`, `geldigi_bolum`: Önceki üniversite/bölüm bilgisi
+   - `gelis_turu`: `yatay_gecis`, `dikey_gecis`, `erasmus`, `uluslararasi`
+   - `aciklama`: Öğrencinin açıklaması
+   - `telefon`, `adres`, `basvuru_tarihi`, `beyan_onayi`: Modelde tanımlıdır ancak **API tarafından şu an doldurulmaz** (bkz. [Bilinen Kısıtlar](#️-bilinen-kısıtlar-ve-teknik-notlar))
+   - `durum`: Dilekçe durumu (aşağıdaki tabloya bakınız)
+   - `hoca_notu`: Öğretim elemanının öğrenciye gösterilen genel açıklaması (gizli/iç not değildir)
+   - `intibak_sinifi`: İntibak edilen sınıf (`1`–`4`)
+   - `degerlendirme_durumu` (`taslak` / `kesin`), `degerlendirme_tarihi`, `degerlendiren_id` (FK → `users.id`): Değerlendirme bilgisi
+   - `arsivlendi` (Boolean), `arsivlenme_tarihi`, `arsivleyen_id` (FK → `users.id`): Arşiv bilgisi
+   - `olusturma_tarihi`, `guncelleme_tarihi`: Zaman damgaları
+
+3. **`petition_courses` Tablosu:**
+   - `id` (PK), `petition_id` (FK → `petitions.id`)
+   - `kaynak_ders_kodu`, `kaynak_ders_adi`, `kaynak_akts`, `kaynak_not`: Eski üniversitedeki ders bilgileri
+   - `hedef_ders_kodu`, `hedef_ders_adi`: KSÜ'de intibakı istenen ders bilgileri
+   - `karar` (`Uygun`, `Uygun Değil`, `Ek Belge`, `Bekliyor`), `gerekce`: Ders bazlı hoca kararı ve teknik değerlendirme açıklaması
+
+4. **`documents` Tablosu:**
+   - `id` (PK), `petition_id` (FK → `petitions.id`)
+   - `tur`: `transkript`, `ders_icerigi` (frontend'de `ders_icerikleri` anahtarıyla kullanılır)
+   - `dosya_adi`, `dosya_yolu`, `yuklenme_tarihi`
+
+### Dilekçe Durum Değerleri (`DurumEnum`)
+
+| Veritabanı değeri | API / frontend etiketi | Ne zaman? |
+|-------|----------|----------|
+| `beklemede` | `Beklemede` | Yeni oluşturulan dilekçe |
+| `inceleniyor` | `İnceleniyor` | Hoca taslak kaydettiğinde veya `PATCH /status` ile incelemeye aldığında |
+| `iade_edildi` | **`Ek Bilgi İstendi`** | Hoca "Öğrenciden Ek Bilgi İste" işlemini yaptığında |
+| `onaylandi` | `Onaylandı` | Kesinleştirmede bütün dersler `uygun` ise |
+| `kismen_onaylandi` | `Kısmen Onaylandı` | Kesinleştirmede derslerin bir kısmı `uygun` ise |
+| `reddedildi` | `Reddedildi` | Kesinleştirmede hiçbir ders `uygun` değilse |
+| `komisyon_tamamlandi` | `Komisyon Değerlendirmesi Tamamlandı` | Enum'da tanımlı, şu an API tarafından kullanılmıyor |
+| `arsivlendi` | `Arşivlendi` | Enum'da tanımlı, **kullanılmıyor**: arşiv bilgisi `durum` yerine `arsivlendi` alanında tutulur, nihai karar korunur |
+
+> ⚠️ **Önemli – "Ek Bilgi İste" nasıl saklanıyor?** Ayrı bir `eksik_bilgi` durumu **yoktur** (kaldırılmıştır). Hoca öğrenciden ek bilgi/belge istediğinde dilekçe veritabanında **`iade_edildi`** olarak saklanır; API ve frontend bu durumu **`Ek Bilgi İstendi`** etiketiyle gösterir. Veritabanında doğrudan sorgu yaparken `iade_edildi` aranmalıdır. Dönüşüm tek bir yerde yapılır: `app/core/etiketler.py`.
+
+Backend kodları ile frontend etiketleri arasındaki dönüşümler `app/core/etiketler.py` dosyasında yapılır. API, durumları frontend etiketleriyle döndürür; girişte frontend etiketi (`Ek Bilgi İstendi`) ve enum değeri (`İade Edildi`) kabul edilir. Ders kararları da frontend kodlarıyla döner: `uygun`, `uygun_degil`, `ek_belge` veya `null` (karar bekliyor).
 
 ---
 
-## 🛠️ Kurulum ve Çalıştırma (Planlanan)
+## 📡 Mevcut API Endpoint Listesi
 
-> ⚠️ **Bilgilendirme:** Proje şu anda başlangıç ve hazırlık aşamasındadır. Kod tabanı henüz oluşturulmamış olup, aşağıda yer alan adımlar geliştirme başladığında devreye alınacak planlanmış yönergelerdir.
+| Metot | Endpoint | Yetki / Rol | Açıklama |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/health` | Açık | Sunucunun ayakta olduğunu doğrular (`status: ok`) |
+| `POST` | `/auth/login` | Açık (JSON) | E-posta ve şifre ile giriş yapar; JWT (`access_token` ve aynı değerle `token`) ve kullanıcı bilgilerini (`id`, `ad_soyad`, `email`, `rol`, `ogrenci_no`, `bolum`, `donem`) döndürür |
+| `GET` | `/auth/me` | Bearer Token | Giriş yapan kullanıcının profil bilgilerini şifresiz döndürür |
+| `POST` | `/petitions/` | `ogrenci` | Yeni intibak dilekçesi ve ders eşleştirmelerini aynı transaction'da kaydeder |
+| `GET` | `/petitions/mine` | `ogrenci` | Öğrencinin yalnızca kendi dilekçelerini listeler (kanonik endpoint) |
+| `GET` | `/petitions/` | `hoca`, `ogrenci_isleri` | Tüm dilekçeleri listeler (isteğe bağlı `durum` filtresiyle) |
+| `GET` | `/petitions/{id}` | Korumalı | Dilekçe detayı (öğrenci: yalnızca kendi, personel: tümü) |
+| `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi yalnızca `İnceleniyor` durumuna alır. Nihai kararlar ve `Ek Bilgi İstendi` bu endpoint ile verilemez (422); arşivlenmiş veya kesinleşmiş dilekçe için 409 döner. |
+| `PUT` | `/petitions/{id}/degerlendirme` | `hoca` | Ders kararlarını kaydeder. `islem`: `taslak`, `ek_bilgi` (durum `Ek Bilgi İstendi` / `iade_edildi`) veya `kesinlestir` (nihai durum ders kararlarından hesaplanır, intibak sınıfı 1-4 zorunlu, transkript ve ders içerikleri belgeleri yüklenmiş olmalı; eksikse 422). `uygun_degil` ve `ek_belge` kararlarında gerekçe `ek_bilgi` ve `kesinlestir` işlemlerinde zorunludur, `taslak`ta değildir. Değerlendiren JWT'den alınır. |
+| `POST` | `/petitions/{id}/arsiv` | `ogrenci_isleri` | Değerlendirmesi kesinleşmiş dilekçeyi arşivler (`arsivlendi`, `arsivlenme_tarihi`, `arsivleyen_id` JWT'den). Nihai karar durumu ve belgeler değişmez. Kesinleşmemiş veya zaten arşivlenmiş dilekçede 409. |
+| `POST` | `/petitions/{id}/documents` | `ogrenci` (yalnızca kendi dilekçesi) | `multipart/form-data` ile belge yükler (`tur`: `transkript` veya `ders_icerikleri`, `dosya`: PDF/JPG/PNG, en fazla `MAX_DOSYA_MB`). Aynı türde belge varsa yenisi eskisinin yerine geçer (200); yeni belgede 201. Yalnızca `Beklemede` ve `Ek Bilgi İstendi` durumundaki, arşivlenmemiş dilekçelere yüklenebilir; diğer durumlarda 409. |
+| `GET` | `/petitions/{id}/documents` | Dilekçe sahibi öğrenci, `hoca`, `ogrenci_isleri` | Dilekçenin belgelerini listeler. Sunucudaki dosya yolu gösterilmez; her belge için `indirme_url` döner. |
+| `GET` | `/petitions/{id}/documents/{document_id}/download` | Listeleme ile aynı | Belgeyi indirir. Belge bu dilekçeye ait değilse veya dosya sunucuda yoksa 404. |
+
+Öğrenci kendi dilekçesini görüntülerken öğretim elemanının taslak kararlarını görmez: kesinleşmiş değerlendirmede bütün kararlar ve intibak sınıfı, ek bilgi istendiğinde yalnızca `ek_belge` kararı verilen dersler ve gerekçeleri gösterilir. `hoca_notu` ise öğrenciye gösterilen genel açıklamadır ve her zaman görünür.
+
+**Belge saklama:** Dosyalar `UPLOAD_DIR/petitions/<dilekçe_id>/<uuid>.<uzantı>` yoluna kaydedilir (`UPLOAD_DIR` varsayılanı proje kökündeki `uploads/`, git'e eklenmez). Veritabanındaki `dosya_yolu` bu klasöre göre göreli yoldur; kullanıcının dosya adı yalnızca indirme adı olarak `dosya_adi` alanında tutulur. Uzantı, MIME türü ve dosyanın ilk baytları (PDF/JPG/PNG imzası) birlikte doğrulanır.
+
+- **Swagger UI Dokümantasyonu:** `http://localhost:8000/docs`
+- **ReDoc Dokümantasyonu:** `http://localhost:8000/redoc`
+
+---
+
+## 🎬 Prototip Senaryosu
+
+İlk prototip, gerçek PostgreSQL veritabanı ve API üzerinden şu uçtan uca senaryo ile anlatılıp gösterilmiştir:
+
+1. **Öğrenci** (`ogrenci@ksu.edu.tr`) giriş yapar ve intibak dilekçesini ders eşleştirmeleriyle birlikte oluşturur; transkript ve ders içerikleri belgelerini yükler. Dilekçe `Beklemede` durumundadır.
+2. **Komisyon / öğretim elemanı** (`hoca@ksu.edu.tr`) dilekçeyi ve belgeleri açar, her ders için karar ve gerekçe girer, intibak sınıfını seçip değerlendirmeyi **kesinleştirir**. Dilekçenin durumu ders kararlarından otomatik hesaplanır (`Onaylandı` / `Kısmen Onaylandı` / `Reddedildi`) ve değerlendirme kilitlenir.
+3. **Öğrenci işleri** (`oidb@ksu.edu.tr`) kesinleşmiş dilekçeyi **arşivler**; nihai karar ve belgeler korunur, dilekçe artık değiştirilemez.
+
+Sistem bu akışa ek olarak şunları da destekler: değerlendirmeyi taslak olarak kaydetme (`İnceleniyor`), öğrenciden ek bilgi isteme (`Ek Bilgi İstendi`, veritabanında `iade_edildi`) ve bu durumda öğrencinin belgesini güncellemesi, öğrencinin kesinleşen kararları ve gerekçeleri görmesi.
+
+---
+
+## 🛠️ Yerel Kurulum ve Çalıştırma Adımları
+
+Miray veritabanını yerel PostgreSQL kurulumu üzerinden çalıştırmaktadır. Docker kullanımı zorunlu değildir (tercihe bağlıdır).
 
 ### 1. Depoyu Klonlama
+İlk prototipin (v0.1.0) birleştirilmiş kodu `main` dalındadır:
 ```bash
 git clone https://github.com/meryem-kilinc/intibak-sistemi.git
 cd intibak-sistemi
 ```
 
-### 2. Backend Kurulumu *(Geliştirme başladığında)*
-```bash
-cd backend
+### 2. Sanal Ortam Oluşturma ve Bağımlılıkları Yükleme
+```powershell
 python -m venv .venv
 # Windows:
 .venv\Scripts\activate
@@ -110,20 +195,193 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
-# Uvicorn ile çalıştırma:
-uvicorn app.main:app --reload
 ```
 
-### 3. Frontend Kurulumu *(Geliştirme başladığında)*
+### 3. Ortam Değişkenleri (`.env`) Yapılandırması
+`.env.example` dosyasını kopyalayarak yerel `.env` dosyanızı oluşturun:
+```powershell
+# Windows PowerShell:
+Copy-Item .env.example .env
+
+# Bash:
+cp .env.example .env
+```
+#### PostgreSQL bağlantısı
+
+`.env` içerisindeki değerleri kendi yerel PostgreSQL kurulumunuza göre düzenleyin. Örnek yapılandırma:
+
+```env
+DATABASE_URL=postgresql://kullanici:sifre@localhost:5432/intibak
+
+JWT_SECRET_KEY=your-secret-key
+JWT_ALGORITHM=HS256
+```
+
+- `DATABASE_URL` biçimi: `postgresql://<kullanıcı>:<şifre>@<sunucu>:<port>/<veritabanı>`. `intibak` veritabanı PostgreSQL'de önceden oluşturulmuş olmalıdır.
+- `ACCESS_TOKEN_EXPIRE_MINUTES` isteğe bağlıdır; verilmezse token süresi 60 dakikadır.
+- `UPLOAD_DIR` ve `MAX_DOSYA_MB` isteğe bağlıdır; verilmezse belgeler proje kökündeki `uploads/` klasörüne kaydedilir ve dosya boyutu en fazla 10 MB olabilir. Göreli `UPLOAD_DIR` (ör. `./uploads`) uygulamanın başlatıldığı klasöre değil proje köküne göre çözülür; mutlak yol aynen kullanılır.
+- Yukarıdakiler yalnızca örnek değerlerdir. `.env` dosyası `.gitignore` ile hariç tutulur; gerçek şifreler ve gizli anahtarlar GitHub'a gönderilmemelidir.
+
+### 4. Tabloların Oluşturulması ve Seed Verilerinin Yüklenmesi
+Yerel PostgreSQL servisiniz çalışır durumdayken:
 ```bash
-cd frontend
+python seed.py
+```
+Bu script tabloları oluşturur ve şu test kullanıcılarını ekler (tüm şifreler: `123456`):
+- **Öğrenci:** `ogrenci@ksu.edu.tr`
+- **Hoca:** `hoca@ksu.edu.tr`
+- **Öğrenci İşleri:** `oidb@ksu.edu.tr`
+
+> ⚠️ **Model güncellemesi notu:** `seed.py`, veritabanında kullanıcı varsa çalışmaz ve `create_all` mevcut tablolara yeni sütun/enum değeri eklemez. Modeller (yeni alanlar, `documents` tablosu, yeni `DurumEnum` değerleri) güncellendiği için eski bir geliştirme veritabanı kullanıyorsanız veritabanını sıfırlayıp `python seed.py` komutunu yeniden çalıştırmanız gerekir.
+
+### 5. Backend Sunucusunu Başlatma
+```bash
+uvicorn app.main:app --reload
+```
+Sunucu `http://127.0.0.1:8000`, Swagger arayüzü `http://localhost:8000/docs` adresinde açılır.
+
+### 6. Frontend'i Başlatma
+Backend çalışır durumdayken, ayrı bir terminalde:
+```bash
 npm install
 npm run dev
+```
+Frontend `http://localhost:5173` adresinde açılır ve `.env.development` dosyasındaki `VITE_API_BASE_URL` adresine (varsayılan `http://127.0.0.1:8000`) bağlanır. Backend farklı bir adreste çalışıyorsa bu değeri değiştirin. Backend'in CORS ayarı yalnızca `http://localhost:5173` ve `http://localhost:3000` adreslerine izin verir.
+
+---
+
+## 🔌 Frontend–Backend Entegrasyonu
+
+- Frontend gerçek FastAPI backend'ine bağlıdır; mock veri kullanılmaz (`src/data/mockData.js` ve `src/services/dilekce.js` kaldırılmıştır).
+- **`src/services/api.js`:** Axios istemcisi. Giriş sonrası `localStorage`'daki `access_token`'ı her isteğe `Authorization: Bearer` başlığı olarak ekler; giriş dışındaki bir istekte 401 alınırsa oturumu kapatıp `/giris` sayfasına yönlendirir.
+- **`src/services/auth.js`:** `POST /auth/login`, `GET /auth/me`; kullanıcı bilgisi `localStorage`'da tutulur.
+- **`src/services/petition.js`:** Dilekçe, değerlendirme, belge ve arşiv endpoint'lerini çağırır. API yanıtını sayfaların kullandığı biçime çeviren `uyarla()` fonksiyonu buradadır (ör. `degerlendirme { durum, sinif, tarih, dersler }`, `belgeler { transkript, ders_icerikleri }`).
+- **`src/components/ProtectedRoute.jsx`:** Oturumu olmayan veya rolü uygun olmayan kullanıcıyı `/giris` sayfasına yönlendirir.
+
+---
+
+## 🧪 Testleri Çalıştırma
+
+Otomatik testler proje kök dizinindeki `tests/` klasöründe bulunur. Test bağımlılıkları (`pytest`, `httpx`) üretim bağımlılıklarından ayrı olarak `requirements-dev.txt` dosyasında tutulur.
+
+### Kurulum
+```bash
+pip install -r requirements.txt
+pip install -r requirements-dev.txt
+```
+
+### Testleri çalıştırma
+Proje kök dizininde:
+```bash
+python -m pytest tests -v
+```
+
+### Test veritabanı
+- Testler her test için sıfırdan oluşturulan **izole bir in-memory SQLite veritabanı** kullanır ve test bitince bu veritabanı silinir.
+- `tests/conftest.py`, uygulama yüklenmeden önce `DATABASE_URL` değerini SQLite'a yönlendirir. Bu nedenle yerel `.env` dosyasında gerçek PostgreSQL adresi tanımlı olsa bile testler PostgreSQL'e bağlanmaz ve oradaki kayıtları **değiştirmez**.
+- PostgreSQL servisinin çalışıyor olması gerekmez.
+
+---
+
+## 📋 Test Durumu
+
+> ⚠️ **Test Durumu Bilgilendirmesi:**
+> - **Backend otomatik testleri (`tests/`, pytest):** Son tam çalıştırmada **288/288 test başarılı** (0 başarısız, 0 atlanan). Komut: `python -m pytest tests` (proje kök dizininde).
+>   - Testler yalnızca **izole in-memory SQLite** veritabanı üzerinde çalışır; her test için ayrı veritabanı ve ayrı geçici yükleme klasörü (`tmp_path`) kullanılır. PostgreSQL'e bağlanılmaz.
+>
+>   | Dosya | Test | Kapsam |
+>   | :--- | ---: | :--- |
+>   | `test_auth.py` | 12 | Giriş, token, `/auth/me` |
+>   | `test_dilekce_olusturma.py` | 3 | `POST /petitions/` hata yönetimi (ham hata mesajı dönmez, rollback) |
+>   | `test_degerlendirme.py` | 99 | `PUT /degerlendirme` (taslak, ek bilgi, kesinleştirme, zorunlu belgeler), `PATCH /status`, `hoca_notu`, ders sırası |
+>   | `test_ek_bilgi.py` | 20 | Ek Bilgi İste akışı ve öğrenci görünürlüğü |
+>   | `test_documents.py` | 89 | Belge yükleme, listeleme, indirme, değiştirme, durum kuralları, `UPLOAD_DIR` çözümleme |
+>   | `test_arsiv.py` | 27 | `POST /arsiv` ve arşivlenmiş dilekçe kısıtları |
+>   | `test_etiketler.py` | 38 | Durum, karar ve belge türü eşleştirmeleri |
+>
+> - **Frontend:** Otomatik frontend testi yoktur.
+> - **Canlı uçtan uca gösterim:** İlk prototip, gerçek PostgreSQL veritabanı, FastAPI backend'i ve React arayüzü birlikte çalışırken [Prototip Senaryosu](#-prototip-senaryosu)'ndaki akışla (dilekçe oluşturma → komisyon değerlendirmesi → arşivleme) gösterilmiştir. Bu gösterim elle yapılmıştır; otomatik bir uçtan uca test değildir.
+> - **Repoda olmayan eski betikler:** İlk geliştirme sürecindeki 23 betik (5 AUTH + 18 dilekçe) artık güncel değildir; kapsadıkları senaryolar `tests/` altındaki testlere taşınmıştır.
+
+---
+
+## ⚠️ Bilinen Kısıtlar ve Teknik Notlar
+
+İlk prototipte bilerek kapsam dışı bırakılan veya sonraki aşamada ele alınması gereken konular:
+
+1. **Formda olup veritabanına kaydedilmeyen alanlar:** Dilekçe formunda **telefon**, **adres**, **başvuru tarihi** ve **beyan onayı** öğrenciden zorunlu olarak istenir. Bu alanlar `petitions` tablosunda (`telefon`, `adres`, `basvuru_tarihi`, `beyan_onayi`) tanımlıdır, ancak dilekçe oluşturma şeması (`PetitionCreate`) bunları kabul etmez ve frontend de API'ye göndermez. Sonuç: bu değerler **kaydedilmez**, veritabanında boş (`NULL`) veya `beyan_onayi = false` kalır ve API yanıtlarında yer almaz; dilekçe çıktılarında bu alanlar boş görünebilir.
+   - *Çözüm için:* `PetitionCreate` ve `PetitionResponse` şemalarına alanların eklenmesi, `create_petition` endpoint'inde kaydedilmesi ve frontend'in (`src/services/petition.js` → `createDilekce`) bu alanları göndermesi gerekir. Başvuru tarihi için mevcut `olusturma_tarihi` alanı da kullanılabilir.
+2. **"Ek Bilgi İste" = `iade_edildi`:** Ayrı bir "eksik bilgi" durumu yoktur. Veritabanında `iade_edildi`, API ve arayüzde `Ek Bilgi İstendi` olarak görünür (bkz. [Dilekçe Durum Değerleri](#dilekçe-durum-değerleri-durumenum)). Öğrenci ek belge yükledikten sonra dilekçenin durumu otomatik değişmez; öğretim elemanı değerlendirmeye kaldığı yerden devam eder.
+3. **Hoca ataması yok:** Her `hoca` kullanıcısı bütün dilekçeleri görebilir, değerlendirebilir ve belgelerini indirebilir. Dilekçenin belirli bir öğretim elemanına/komisyona atanması sonraki aşamaya bırakılmıştır.
+4. **Veritabanı şeması değişiklikleri (migration yok):** Tablolar `create_all` ile oluşturulur; bu komut mevcut tablolara yeni sütun eklemez veya tip değiştirmez. Alembic gibi bir migration aracı kullanılmamaktadır. Model değiştiğinde eski veritabanı sıfırlanmalı veya sütunlar elle eklenmelidir.
+5. **Belge saklama:** Belgeler sunucunun yerel diskinde (`UPLOAD_DIR`) tutulur; yedekleme, virüs taraması ve belge silme endpoint'i yoktur. Bir dilekçe silinirse veritabanı kayıtları silinir ancak disk üzerindeki dosyalar kalır.
+6. **Kullanılmayan durum değerleri:** `DurumEnum` içindeki `komisyon_tamamlandi` ve `arsivlendi` değerleri API tarafından kullanılmaz. Arşivleme `durum` alanını değiştirmez; `arsivlendi = true` alanıyla takip edilir.
+7. **Testlerin kapsamı:** Backend testleri SQLite üzerinde çalışır; PostgreSQL'e özgü davranışlar (ör. satır kilitleme `SELECT ... FOR UPDATE`) otomatik testlerle doğrulanmaz. Frontend için otomatik test yoktur.
+8. **`.env.development` git'te izlenir:** `.gitignore` `.env.*` dosyalarını hariç tutsa da Vite için gerekli `.env.development` dosyası repoda bulunur ve yalnızca `VITE_API_BASE_URL` içerir. Bu dosyaya **gizli bilgi (şifre, anahtar) eklenmemelidir**; eklenirse GitHub'a gönderilir.
+
+---
+
+## 🌿 Git, Branch ve Pull Request Çalışma Düzeni
+
+- **`main`:** Stabil ana dal. **İlk prototipin (v0.1.0) birleştirilmiş, sunulan hâli bu daldadır.** Bu dala doğrudan push edilmez; değişiklikler yalnızca Pull Request ile alınır.
+- **`backend`:** Miray'ın veritabanı ve model geliştirmelerini yürüttüğü dal.
+- **`auth-test`:** Meryem'in kimlik doğrulama, API, iş kuralları ve test geliştirmelerini yürüttüğü dal.
+- **`frontend`:** Aslı'nın kullanıcı arayüzü geliştirmelerini yürüttüğü dal.
+
+Her ekip üyesi kendi branch'inde geliştirmesini tamamladıktan sonra GitHub üzerinden `main` dalına **Pull Request (PR)** açar. Diğer ekip üyelerinin kod incelemesi ve onayı sonrasında değişiklikler `main` ile birleştirilir. İlk prototip `auth-test` dalından açılan PR ile `main`'e alınmıştır. Her ekip üyesi yeni çalışmaya başlamadan önce `main`'i kendi dalına alır.
+
+> PR'lar GitHub'da **"Create a merge commit"** ile birleştirilir (squash/rebase kullanılmaz).
+
+---
+
+## 📁 Proje Yapısı
+
+```
+intibak-sistemi/
+├── app/
+│   ├── core/
+│   │   ├── security.py      # Şifre doğrulama, JWT üretimi
+│   │   ├── deps.py          # get_current_user, rol tabanlı bağımlılıklar
+│   │   ├── etiketler.py     # Backend kodu ↔ frontend etiketi dönüşümleri
+│   │   └── dosyalar.py      # Belge doğrulama ve disk üzerinde saklama
+│   ├── routers/
+│   │   ├── auth.py          # /auth/login, /auth/me
+│   │   ├── documents.py     # /petitions/{id}/documents endpoint'leri
+│   │   └── petitions.py     # /petitions/* endpoint'leri
+│   ├── schemas/
+│   │   ├── auth.py          # LoginRequest, Token, UserResponse, LoginResponse
+│   │   ├── documents.py     # DocumentResponse
+│   │   └── petitions.py     # PetitionCreate, PetitionResponse, ...
+│   ├── database.py          # SQLAlchemy bağlantısı
+│   ├── models.py            # ORM modelleri ve Enum'lar
+│   └── main.py              # FastAPI uygulama giriş noktası
+├── tests/
+│   ├── conftest.py          # İzole SQLite test veritabanı ve ortak fixture'lar
+│   ├── test_arsiv.py        # POST /petitions/{id}/arsiv
+│   ├── test_auth.py         # /auth/login ve /auth/me testleri
+│   ├── test_degerlendirme.py # PUT /degerlendirme ve PATCH /status sınırları
+│   ├── test_dilekce_olusturma.py # POST /petitions/ hata yönetimi
+│   ├── test_documents.py    # Belge yükleme, listeleme, indirme ve değiştirme
+│   ├── test_ek_bilgi.py     # Ek Bilgi İste akışı
+│   └── test_etiketler.py    # Durum ve karar eşleştirmeleri
+├── src/                     # React frontend
+│   ├── components/          # ProtectedRoute, ortak arayüz bileşenleri (ui/)
+│   ├── pages/               # Login, student/, reviewer/ (hoca), admin/ (öğrenci işleri)
+│   ├── services/            # api.js (Axios), auth.js, petition.js
+│   └── utils/               # Tarih, hata mesajı vb. yardımcılar
+├── public/
+├── seed.py                  # Test kullanıcıları ve örnek dilekçe
+├── requirements.txt         # Üretim bağımlılıkları
+├── requirements-dev.txt     # Test bağımlılıkları (pytest, httpx)
+├── package.json
+├── .env.example             # Backend ortam değişkenleri örneği
+├── .env.development         # Frontend API adresi (VITE_API_BASE_URL)
+└── README.md
 ```
 
 ---
 
 ## 📄 Proje Durumu
 
-- **Aşama:** 🟡 Planlama ve Başlangıç Konfigürasyonu
-- **Versiyon:** 0.1.0-alpha (Tasarım Aşaması)
+- **Aşama:** 🟢 İlk prototip tamamlandı ve sunuldu (gerçek veritabanı ve API ile uçtan uca senaryo: dilekçe oluşturma → komisyon değerlendirmesi → arşivleme)
+- **Versiyon:** 0.1.0 (İlk prototip)

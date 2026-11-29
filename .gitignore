@@ -1,88 +1,62 @@
-# Python
+# ── Python ──────────────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
+*.pyo
+*.pyd
 
-# Python Sanal Ortamları (Virtual Environments)
+# Virtual environments
 .venv/
 venv/
-ENV/
 env/
-env.bak/
-venv.bak/
+ENV/
 
-# Test ve Kod Kapsama (Testing & Coverage)
+# Environment variables
+.env
+.env.local
+.env.*.local
+.env.*
+!.env.example
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+
+# Yüklenen belgeler (UPLOAD_DIR varsayılanı)
+uploads/
+
+# Testing
 .pytest_cache/
 .coverage
-.coverage.*
 htmlcov/
-.tox/
-.nox/
-nosetests.xml
-coverage.xml
-*.cover
-*.py,cover
 
-# Node.js ve Frontend (React / Vite)
-node_modules/
+# Distribution / packaging
+*.egg-info/
+dist/
+build/
+
+# ── Node.js / Vite ──────────────────────────────────────────────────────────────
+# Logs
+logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-dist/
-dist-ssr/
+
+node_modules
+dist-ssr
 *.local
 
-# Ortam Değişkenleri ve Gizli Dosyalar (Secrets & Environment Variables)
-.env
-.env.*
-!.env.example
-
-# IDE ve Editör Dosyaları
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-*.sublime-workspace
-*.sublime-project
-
-# İşletim Sistemi Geçici Dosyaları (OS Generated Files)
-# Windows
-Thumbs.db
-Thumbs.db:encryptable
-ehthumbs.db
-ehthumbs_vista.db
-Desktop.ini
-$RECYCLE.BIN/
-
-# macOS
+# ── Editor ──────────────────────────────────────────────────────────────────────
+.vscode/*
+!.vscode/extensions.json
+.idea
 .DS_Store
-.AppleDouble
-.LSOverride
-._*
-
-# Log Dosyaları ve Veritabanı Kalıntıları
-*.log
-*.sqlite
-*.sqlite3
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

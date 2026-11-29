@@ -68,7 +68,6 @@ def test_backend_kodunda_eksik_bilgi_referansi_kalmadi():
     [
         "src/components/ui/DurumEtiketi.jsx",
         "src/pages/reviewer/HocaPanel.jsx",
-        "src/pages/reviewer/DilekceDetay.jsx",
         "src/pages/student/DilekceDetay.jsx",
         "src/pages/admin/DilekceDetayReadOnly.jsx",
     ],

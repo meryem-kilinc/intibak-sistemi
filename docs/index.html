@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KSÜ İntibak Sistemi</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --navy: #1a3a6b;
+    --navy-dark: #122b52;
+    --blue: #2563eb;
+    --blue-light: #eff6ff;
+    --accent: #c8102e;
+    --gray-50: #f8fafc;
+    --gray-100: #f1f5f9;
+    --gray-200: #e2e8f0;
+    --gray-500: #64748b;
+    --gray-700: #334155;
+    --gray-900: #0f172a;
+    --white: #ffffff;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    color: var(--gray-900);
+    background: var(--white);
+    line-height: 1.6;
+  }
+
+  /* NAV */
+  nav {
+    position: sticky; top: 0; z-index: 100;
+    background: var(--navy);
+    padding: 0 2rem;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 64px;
+    box-shadow: 0 2px 12px rgba(0,0,0,.25);
+  }
+  .nav-brand { display: flex; align-items: center; gap: 12px; }
+  .nav-icon {
+    width: 36px; height: 36px; border-radius: 8px;
+    background: rgba(255,255,255,.15);
+    border: 1px solid rgba(255,255,255,.25);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 11px; color: var(--white); letter-spacing: -.5px;
+  }
+  .nav-title { color: var(--white); font-weight: 600; font-size: 15px; }
+  .nav-links { display: flex; gap: 1.5rem; }
+  .nav-links a {
+    color: rgba(255,255,255,.75); font-size: 13px; text-decoration: none;
+    transition: color .2s;
+  }
+  .nav-links a:hover { color: var(--white); }
+
+  /* HERO */
+  .hero {
+    background: linear-gradient(135deg, var(--navy) 0%, #1e4d9b 60%, #2563eb 100%);
+    padding: 6rem 2rem 5rem;
+    text-align: center;
+    position: relative; overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at 70% 30%, rgba(255,255,255,.06) 0%, transparent 60%);
+  }
+  .hero-badge {
+    display: inline-block;
+    background: rgba(255,255,255,.12);
+    border: 1px solid rgba(255,255,255,.2);
+    color: rgba(255,255,255,.9);
+    font-size: 12px; font-weight: 500;
+    padding: 4px 14px; border-radius: 999px;
+    margin-bottom: 1.5rem; letter-spacing: .5px;
+  }
+  .hero h1 {
+    color: var(--white);
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 800; line-height: 1.1;
+    margin-bottom: 1.25rem;
+  }
+  .hero h1 span { color: #93c5fd; }
+  .hero p {
+    color: rgba(255,255,255,.8);
+    font-size: clamp(1rem, 2vw, 1.2rem);
+    max-width: 640px; margin: 0 auto 2.5rem;
+  }
+  .hero-btns { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    padding: 12px 28px; border-radius: 10px;
+    font-weight: 600; font-size: 14px;
+    text-decoration: none; transition: all .2s; cursor: pointer;
+    border: none;
+  }
+  .btn-primary { background: var(--white); color: var(--navy); }
+  .btn-primary:hover { background: #e0eaff; transform: translateY(-1px); }
+  .btn-outline {
+    background: transparent; color: var(--white);
+    border: 1.5px solid rgba(255,255,255,.4);
+  }
+  .btn-outline:hover { background: rgba(255,255,255,.1); transform: translateY(-1px); }
+
+  /* SECTIONS */
+  section { padding: 5rem 2rem; }
+  .container { max-width: 1100px; margin: 0 auto; }
+  .section-label {
+    font-size: 12px; font-weight: 700; letter-spacing: 1.5px;
+    text-transform: uppercase; color: var(--blue);
+    margin-bottom: .75rem;
+  }
+  .section-title {
+    font-size: clamp(1.6rem, 3vw, 2.4rem);
+    font-weight: 800; color: var(--gray-900);
+    margin-bottom: 1rem; line-height: 1.2;
+  }
+  .section-sub { color: var(--gray-500); font-size: 1.05rem; max-width: 600px; }
+
+  /* PROBLEM */
+  .problem { background: var(--gray-50); }
+  .problem-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.5rem; margin-top: 3rem; }
+  .prob-card {
+    background: var(--white);
+    border: 1px solid var(--gray-200);
+    border-radius: 16px; padding: 1.75rem;
+    transition: box-shadow .2s;
+  }
+  .prob-card:hover { box-shadow: 0 8px 24px rgba(0,0,0,.08); }
+  .prob-icon {
+    width: 44px; height: 44px; border-radius: 10px;
+    background: var(--blue-light);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.3rem; margin-bottom: 1rem;
+  }
+  .prob-card h3 { font-size: 1rem; font-weight: 700; margin-bottom: .5rem; }
+  .prob-card p { font-size: .9rem; color: var(--gray-500); line-height: 1.6; }
+
+  /* SOLUTION */
+  .solution-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4rem; align-items: center; margin-top: 3rem; }
+  @media (max-width: 768px) { .solution-grid { grid-template-columns: 1fr; gap: 2rem; } }
+  .sol-list { list-style: none; display: flex; flex-direction: column; gap: 1rem; }
+  .sol-item { display: flex; gap: 1rem; align-items: flex-start; }
+  .sol-dot {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: var(--blue-light); color: var(--blue);
+    font-weight: 700; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; margin-top: 2px;
+  }
+  .sol-item h4 { font-size: .95rem; font-weight: 700; margin-bottom: .2rem; }
+  .sol-item p { font-size: .88rem; color: var(--gray-500); }
+
+  /* ARCH */
+  .arch { background: var(--gray-50); }
+  .arch-diagram {
+    background: var(--white);
+    border: 1px solid var(--gray-200);
+    border-radius: 20px; padding: 3rem 2rem;
+    margin-top: 3rem;
+  }
+  .arch-flow {
+    display: flex; align-items: center; justify-content: center;
+    flex-wrap: wrap; gap: 1rem; margin-bottom: 2.5rem;
+  }
+  .arch-box {
+    background: var(--blue-light);
+    border: 1.5px solid #bfdbfe;
+    border-radius: 12px; padding: 1rem 1.25rem;
+    text-align: center; min-width: 120px;
+  }
+  .arch-box .ab-icon { font-size: 1.5rem; margin-bottom: .4rem; }
+  .arch-box .ab-label { font-size: .78rem; font-weight: 700; color: var(--navy); }
+  .arch-box .ab-tech { font-size: .7rem; color: var(--gray-500); margin-top: .2rem; }
+  .arch-arrow { font-size: 1.5rem; color: var(--gray-500); }
+  .agents-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 1rem; }
+  @media (max-width: 600px) { .agents-grid { grid-template-columns: 1fr; } }
+  .agent-card {
+    border-radius: 12px; padding: 1.25rem;
+    border: 1.5px solid;
+  }
+  .agent-card.parser { background: #fef9c3; border-color: #fde047; }
+  .agent-card.match { background: #dcfce7; border-color: #86efac; }
+  .agent-card.decision { background: #ede9fe; border-color: #c4b5fd; }
+  .agent-card h4 { font-size: .85rem; font-weight: 700; margin-bottom: .4rem; }
+  .agent-card p { font-size: .78rem; color: var(--gray-700); line-height: 1.5; }
+
+  /* TIMELINE */
+  .timeline-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap: 1px; background: var(--gray-200); border-radius: 16px; overflow: hidden; margin-top: 3rem; }
+  .tl-month { background: var(--white); padding: 1.5rem; }
+  .tl-month:first-child { border-radius: 16px 0 0 16px; }
+  .tl-month:last-child { border-radius: 0 16px 16px 0; }
+  .tl-label {
+    font-size: .7rem; font-weight: 700; letter-spacing: 1px;
+    text-transform: uppercase; color: var(--gray-500); margin-bottom: .75rem;
+  }
+  .tl-title { font-size: .95rem; font-weight: 700; margin-bottom: .5rem; }
+  .tl-items { list-style: none; display: flex; flex-direction: column; gap: .3rem; }
+  .tl-items li { font-size: .78rem; color: var(--gray-500); padding-left: .75rem; position: relative; }
+  .tl-items li::before { content: '·'; position: absolute; left: 0; color: var(--blue); font-weight: 700; }
+  .status-badge {
+    display: inline-block; margin-top: .75rem;
+    font-size: .7rem; font-weight: 600; padding: 2px 10px; border-radius: 999px;
+  }
+  .status-done { background: #dcfce7; color: #15803d; }
+  .status-active { background: #fef9c3; color: #a16207; }
+  .status-plan { background: var(--gray-100); color: var(--gray-500); }
+
+  /* STATUS */
+  .status-section { background: var(--navy); color: var(--white); }
+  .status-section .section-label { color: #93c5fd; }
+  .status-section .section-title { color: var(--white); }
+  .status-section .section-sub { color: rgba(255,255,255,.7); }
+  .status-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 1.25rem; margin-top: 3rem; }
+  .status-card {
+    background: rgba(255,255,255,.08);
+    border: 1px solid rgba(255,255,255,.12);
+    border-radius: 16px; padding: 1.5rem;
+  }
+  .status-card h4 { font-size: .95rem; font-weight: 700; margin-bottom: .5rem; color: var(--white); }
+  .status-card p { font-size: .85rem; color: rgba(255,255,255,.65); }
+  .s-icon { font-size: 1.5rem; margin-bottom: .75rem; }
+  .progress-bar { height: 6px; background: rgba(255,255,255,.15); border-radius: 3px; margin-top: 1rem; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 3px; background: #93c5fd; }
+
+  /* TEAM */
+  .team-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap: 1.5rem; margin-top: 3rem; }
+  .team-card {
+    background: var(--white); border: 1px solid var(--gray-200);
+    border-radius: 16px; padding: 1.75rem; text-align: center;
+  }
+  .team-avatar {
+    width: 60px; height: 60px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--navy), var(--blue));
+    margin: 0 auto 1rem; display: flex; align-items: center; justify-content: center;
+    font-size: 1.3rem; font-weight: 700; color: var(--white);
+  }
+  .team-card h3 { font-size: 1rem; font-weight: 700; margin-bottom: .3rem; }
+  .team-card .role { font-size: .82rem; color: var(--blue); font-weight: 600; margin-bottom: .5rem; }
+  .team-card p { font-size: .82rem; color: var(--gray-500); }
+
+  /* FOOTER */
+  footer {
+    background: var(--gray-900); color: rgba(255,255,255,.5);
+    padding: 2.5rem 2rem; text-align: center;
+  }
+  footer a { color: #93c5fd; text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  footer p { font-size: .85rem; margin: .3rem 0; }
+
+  @media (max-width: 600px) {
+    nav { padding: 0 1rem; }
+    .nav-links { display: none; }
+    section { padding: 3.5rem 1.25rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-brand">
+    <div class="nav-icon">KSÜ</div>
+    <span class="nav-title">İntibak Sistemi</span>
+  </div>
+  <div class="nav-links">
+    <a href="#problem">Problem</a>
+    <a href="#solution">Çözüm</a>
+    <a href="#arch">Mimari</a>
+    <a href="#plan">Plan</a>
+    <a href="#team">Ekip</a>
+    <a href="https://github.com/meryem-kilinc/intibak-sistemi" target="_blank">GitHub →</a>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-badge">BİL 409 Bitirme Projesi · KSÜ Bilgisayar Mühendisliği</div>
+  <h1>Yapay Zekâ Dil Ajanları ile<br><span>Muafiyet ve İntibak</span><br>Değerlendirme Sistemi</h1>
+  <p>Öğrencilerin önceki yükseköğretim derslerini KSÜ müfredatıyla karşılaştıran, mevzuata uygun ve açıklanabilir gerekçeli karar önerisi üreten çok ajanlı yapay zekâ sistemi.</p>
+  <div class="hero-btns">
+    <a href="https://github.com/meryem-kilinc/intibak-sistemi" target="_blank" class="btn btn-primary">GitHub Deposu →</a>
+    <a href="#arch" class="btn btn-outline">Mimariyi İncele</a>
+  </div>
+</section>
+
+<!-- PROBLEM -->
+<section class="problem" id="problem">
+  <div class="container">
+    <div class="section-label">Problem</div>
+    <h2 class="section-title">Çözülen Problem</h2>
+    <p class="section-sub">Muafiyet ve intibak süreci; manuel yoğunluk, tutarsız değerlendirme ve uzun bekleme süreleri nedeniyle hem öğrenciler hem komisyon için büyük bir yük oluşturmaktadır.</p>
+    <div class="problem-grid">
+      <div class="prob-card">
+        <div class="prob-icon">📄</div>
+        <h3>Manuel ve Zaman Alıcı Süreç</h3>
+        <p>Her başvuru transkript, ders içerikleri ve müfredat karşılaştırması gerektiriyor; komisyon üyeleri bu karşılaştırmayı elle yapıyor.</p>
+      </div>
+      <div class="prob-card">
+        <div class="prob-icon">⚖️</div>
+        <h3>Tutarsız Değerlendirme</h3>
+        <p>Ders içeriği uyumunu ölçmek için standart bir yöntem olmadığından, benzer başvurular farklı sonuçlanabiliyor.</p>
+      </div>
+      <div class="prob-card">
+        <div class="prob-icon">🔍</div>
+        <h3>Gerekçe Eksikliği</h3>
+        <p>Öğrenciler hangi derslerinin neden muaf sayılmadığını öğrenemeden sonuçla karşılaşıyor.</p>
+      </div>
+      <div class="prob-card">
+        <div class="prob-icon">🏛️</div>
+        <h3>Mevzuat Karmaşıklığı</h3>
+        <p>Yatay geçiş, DGS, Erasmus ve özel öğrencilik için farklı kurallar uygulanıyor; bu kuralları takip etmek zorlaşıyor.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SOLUTION -->
+<section id="solution">
+  <div class="container">
+    <div class="section-label">Çözüm Yaklaşımı</div>
+    <h2 class="section-title">Nasıl Çalışır?</h2>
+    <div class="solution-grid">
+      <div>
+        <ul class="sol-list">
+          <li class="sol-item">
+            <div class="sol-dot">1</div>
+            <div>
+              <h4>Öğrenci Başvurusu</h4>
+              <p>Öğrenci transkriptini ve ders içeriklerini sisteme yükler, muaf olmak istediği KSÜ derslerini belirtir.</p>
+            </div>
+          </li>
+          <li class="sol-item">
+            <div class="sol-dot">2</div>
+            <div>
+              <h4>Yapay Zekâ Analizi</h4>
+              <p>3 ajanlı sistem belgeleri ayrıştırır, ders içeriklerini karşılaştırır ve mevzuat kurallarını uygular.</p>
+            </div>
+          </li>
+          <li class="sol-item">
+            <div class="sol-dot">3</div>
+            <div>
+              <h4>Gerekçeli Öneri</h4>
+              <p>Her ders için uyum skoru, mevzuat dayanağı ve karar önerisi üretilir; nihai karar komisyona bırakılır.</p>
+            </div>
+          </li>
+          <li class="sol-item">
+            <div class="sol-dot">4</div>
+            <div>
+              <h4>Komisyon Değerlendirmesi</h4>
+              <p>Komisyon önerileri inceler, onaylar ya da değiştirir; öğrenci sonucu gerekçesiyle birlikte görür.</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+      <div>
+        <div style="background:var(--blue-light);border-radius:20px;padding:2rem;border:1px solid #bfdbfe;">
+          <div style="font-size:.8rem;font-weight:700;color:var(--navy);margin-bottom:1rem;letter-spacing:.5px;">ÖNEMLİ NOT</div>
+          <p style="font-size:.88rem;color:var(--gray-700);line-height:1.7;">Sistem karar <strong>vermez</strong>. Üretilen sonuç, komisyon ve birim yönetim kuruluna sunulan gerekçeli bir öneridir. Nihai karar her zaman yetkili akademik birime aittir. Bu yaklaşım KSÜ yönergesi Madde 20/6 ile uyumludur.</p>
+          <div style="margin-top:1rem;padding-top:1rem;border-top:1px solid #bfdbfe;">
+            <div style="font-size:.78rem;font-weight:600;color:var(--blue);margin-bottom:.5rem;">Desteklenen İşlem Türleri</div>
+            <div style="display:flex;flex-wrap:wrap;gap:.4rem;">
+              <span style="background:var(--white);border:1px solid #bfdbfe;border-radius:6px;padding:3px 10px;font-size:.75rem;color:var(--navy);">Yatay Geçiş</span>
+              <span style="background:var(--white);border:1px solid #bfdbfe;border-radius:6px;padding:3px 10px;font-size:.75rem;color:var(--navy);">DGS</span>
+              <span style="background:var(--white);border:1px solid #bfdbfe;border-radius:6px;padding:3px 10px;font-size:.75rem;color:var(--navy);">Erasmus</span>
+              <span style="background:var(--white);border:1px solid #bfdbfe;border-radius:6px;padding:3px 10px;font-size:.75rem;color:var(--navy);">Özel Öğrenci</span>
+              <span style="background:var(--white);border:1px solid #bfdbfe;border-radius:6px;padding:3px 10px;font-size:.75rem;color:var(--navy);">Af</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ARCH -->
+<section class="arch" id="arch">
+  <div class="container">
+    <div class="section-label">Teknik Tasarım</div>
+    <h2 class="section-title">Sistem Mimarisi</h2>
+    <p class="section-sub">Üç uzmanlaşmış yapay zekâ ajanı; belge ayrıştırma, içerik eşleştirme ve mevzuat kurallarını uygulama görevlerini üstlenir.</p>
+    <div class="arch-diagram">
+      <div class="arch-flow">
+        <div class="arch-box">
+          <div class="ab-icon">🌐</div>
+          <div class="ab-label">Arayüz</div>
+          <div class="ab-tech">React · Vite · Tailwind</div>
+        </div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-box">
+          <div class="ab-icon">⚙️</div>
+          <div class="ab-label">Backend API</div>
+          <div class="ab-tech">Python · FastAPI</div>
+        </div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-box">
+          <div class="ab-icon">🤖</div>
+          <div class="ab-label">Ajan Katmanı</div>
+          <div class="ab-tech">LangChain · LangGraph</div>
+        </div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-box">
+          <div class="ab-icon">🗄️</div>
+          <div class="ab-label">Veritabanı</div>
+          <div class="ab-tech">PostgreSQL</div>
+        </div>
+      </div>
+      <div style="font-size:.8rem;font-weight:700;color:var(--gray-500);text-align:center;margin-bottom:1.25rem;letter-spacing:.5px;">3 UZMANLAŞMIŞ AJAN</div>
+      <div class="agents-grid">
+        <div class="agent-card parser">
+          <h4>🔍 Parser Agent</h4>
+          <p>Transkript ve ders içeriklerinden ders, not, kredi ve içerik alanlarını çıkarır. Belge tamlığını ve başvuru süresini denetler.</p>
+        </div>
+        <div class="agent-card match">
+          <h4>📊 Matching Agent</h4>
+          <p>RAG ve cümle gömme (sentence embedding) yöntemiyle ders içeriklerini karşılaştırır; yüzdelik uyum skoru üretir.</p>
+        </div>
+        <div class="agent-card decision">
+          <h4>⚖️ Decision Agent</h4>
+          <p>KSÜ mevzuat kurallarını uygular (%70 eşiği, kredi farkı), AGNO simülasyonu yapar ve gerekçeli öneri üretir.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PLAN -->
+<section id="plan">
+  <div class="container">
+    <div class="section-label">Proje Planı</div>
+    <h2 class="section-title">Zaman Çizelgesi</h2>
+    <p class="section-sub">Ekim 2026 – Ocak 2027 dönemini kapsayan 4 fazlı geliştirme planı.</p>
+    <div class="timeline-grid">
+      <div class="tl-month">
+        <div class="tl-label">Ekim 2026</div>
+        <div class="tl-title">Analiz & Tasarım</div>
+        <ul class="tl-items">
+          <li>Mevzuat incelemesi</li>
+          <li>Üniversite karşılaştırması</li>
+          <li>3 ajanlı mimari tasarımı</li>
+          <li>Teknoloji seçimi</li>
+        </ul>
+        <span class="status-badge status-done">✓ Tamamlandı</span>
+      </div>
+      <div class="tl-month">
+        <div class="tl-label">Kasım 2026</div>
+        <div class="tl-title">Prototip Geliştirme</div>
+        <ul class="tl-items">
+          <li>Veritabanı tasarımı</li>
+          <li>FastAPI backend</li>
+          <li>React arayüzü</li>
+          <li>Dilekçe prototipi</li>
+        </ul>
+        <span class="status-badge status-done">✓ Tamamlandı</span>
+      </div>
+      <div class="tl-month">
+        <div class="tl-label">Aralık 2026</div>
+        <div class="tl-title">Ajan Geliştirme</div>
+        <ul class="tl-items">
+          <li>Parser Agent</li>
+          <li>Matching Agent (RAG)</li>
+          <li>Decision Agent</li>
+          <li>Entegrasyon testleri</li>
+        </ul>
+        <span class="status-badge status-active">⟳ Devam Ediyor</span>
+      </div>
+      <div class="tl-month">
+        <div class="tl-label">Ocak 2027</div>
+        <div class="tl-title">Test & Teslim</div>
+        <ul class="tl-items">
+          <li>Uçtan uca test</li>
+          <li>Kabul senaryoları</li>
+          <li>Final raporu</li>
+          <li>Demo sunumu</li>
+        </ul>
+        <span class="status-badge status-plan">Planlandı</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- STATUS -->
+<section class="status-section">
+  <div class="container">
+    <div class="section-label">Güncel Durum</div>
+    <h2 class="section-title">Aralık 2026 İtibariyle</h2>
+    <p class="section-sub">Prototip tamamlandı, ajan geliştirme aşamasına geçildi.</p>
+    <div class="status-cards">
+      <div class="status-card">
+        <div class="s-icon">🌐</div>
+        <h4>Arayüz (Frontend)</h4>
+        <p>Öğrenci, hoca ve öğrenci işleri panelleri tamamlandı. Gerçek API'ye bağlı.</p>
+        <div class="progress-bar"><div class="progress-fill" style="width:90%"></div></div>
+      </div>
+      <div class="status-card">
+        <div class="s-icon">⚙️</div>
+        <h4>Backend API</h4>
+        <p>FastAPI ile tüm endpoint'ler tamamlandı. JWT kimlik doğrulama aktif.</p>
+        <div class="progress-bar"><div class="progress-fill" style="width:85%"></div></div>
+      </div>
+      <div class="status-card">
+        <div class="s-icon">🤖</div>
+        <h4>Yapay Zekâ Ajanları</h4>
+        <p>Mimari tasarlandı. Parser ve Matching Agent geliştirme aşamasında.</p>
+        <div class="progress-bar"><div class="progress-fill" style="width:30%"></div></div>
+      </div>
+      <div class="status-card">
+        <div class="s-icon">🗄️</div>
+        <h4>Veritabanı</h4>
+        <p>PostgreSQL şeması ve seed verisi hazır. Tüm modeller test edildi.</p>
+        <div class="progress-bar"><div class="progress-fill" style="width:80%"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- TEAM -->
+<section id="team">
+  <div class="container">
+    <div class="section-label">Ekip</div>
+    <h2 class="section-title">Proje Ekibi</h2>
+    <p class="section-sub">KSÜ Bilgisayar Mühendisliği Bölümü, BİL 409 Bitirme Projesi · Danışman: Doç. Dr. Abdullah Çalışkan</p>
+    <div class="team-grid">
+      <div class="team-card">
+        <div class="team-avatar">MK</div>
+        <h3>Üye 1</h3>
+        <div class="role">Proje Yöneticisi & API</div>
+        <p>Sistem mimarisi, FastAPI backend, JWT kimlik doğrulama, ajan orkestrasyonu</p>
+      </div>
+      <div class="team-card">
+        <div class="team-avatar">MG</div>
+        <h3>Üye 2</h3>
+        <div class="role">Veritabanı & Backend</div>
+        <p>PostgreSQL tasarımı, SQLAlchemy modelleri, seed verisi, backend altyapısı</p>
+      </div>
+      <div class="team-card">
+        <div class="team-avatar">AT</div>
+        <h3>Üye 3</h3>
+        <div class="role">Frontend Geliştirme</div>
+        <p>React arayüzü, kullanıcı deneyimi, mevzuat analizi, karşılaştırmalı araştırma</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <p><strong style="color:var(--white)">KSÜ İntibak Sistemi</strong> · BİL 409 Bitirme Projesi</p>
+  <p>Kahramanmaraş Sütçü İmam Üniversitesi · Mühendislik ve Mimarlık Fakültesi · Bilgisayar Mühendisliği</p>
+  <p style="margin-top:.75rem">
+    <a href="https://github.com/meryem-kilinc/intibak-sistemi" target="_blank">GitHub Deposu</a>
+    &nbsp;·&nbsp;
+    <span>Danışman: Doç. Dr. Abdullah Çalışkan</span>
+  </p>
+  <p style="margin-top:.5rem;font-size:.75rem">Sitede gerçek kişilere ait kişisel veri yayımlanmamaktadır.</p>
+</footer>
+
+</body>
+</html>

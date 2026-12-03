@@ -1,0 +1,281 @@
+"""Ders bilgi paketi ayrıştırıcısı. Bütün belgeler sentetiktir."""
+
+import pytest
+
+from app.agents.parser import ayristir, ders_paketi, ortak
+from app.agents.parser.pdf_okuyucu import PdfIcerigi
+from app.agents.parser.sozlesme import (
+    AyrismaDurumu,
+    BelgeTuru,
+    DersPaketiCiktisi,
+    HataKodu,
+    ParserGirdisi,
+    UyariKodu,
+)
+from pdf_uretici import Sayfa, pdf_yaz
+
+BASLIK = ["Örnek Üniversitesi", "Bilgisayar Mühendisliği Bölümü"]
+TAM_DERS = [
+    "Ders Kodu: BLM101",
+    "Dersin Adı: Programlamaya Giriş",
+    "Kredi: 4   AKTS: 6",
+    "Dersin İçeriği",
+    "Programlama temelleri, algoritmalar ve",
+    "temel veri yapıları.",
+    "Haftalık Konular",
+    "1. Hafta: Algoritma temelleri",
+    "2. Hafta: Değişkenler",
+    "3. Hafta: Kontrol yapıları",
+    "Öğrenme Çıktıları",
+    "1. Temel algoritmalar geliştirebilme",
+    "2. Basit programlar yazabilme",
+    "Kaynaklar",
+    "Örnek Kitap, 2020",
+]
+
+
+def _ayristir(yol) -> DersPaketiCiktisi:
+    cikti = ayristir(ParserGirdisi(belge_turu=BelgeTuru.ders_bilgi_paketi, dosya_yolu=str(yol)))
+    assert isinstance(cikti, DersPaketiCiktisi)
+    DersPaketiCiktisi.model_validate(cikti.sozlesme_json())
+    return cikti
+
+
+def _uyarilar(cikti):
+    return {(u.kod, u.ders_kodu) for u in cikti.uyarilar}
+
+
+def _tek_sayfa(tmp_path, satirlar, ad="paket.pdf"):
+    sayfa = Sayfa()
+    sayfa.satirlar(50, 800, satirlar)
+    return _ayristir(pdf_yaz(tmp_path / ad, [sayfa]))
+
+
+def test_tam_ders_paketi(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + TAM_DERS)
+
+    assert cikti.ayrisma_durumu == AyrismaDurumu.tamamlandi and cikti.uyarilar == []
+    assert (cikti.kurum, cikti.bolum) == ("Örnek Üniversitesi", "Bilgisayar Mühendisliği")
+    ders = cikti.dersler[0]
+    assert (ders.ders_kodu, ders.ders_adi, ders.yerel_kredi, ders.akts) == ("BLM101", "Programlamaya Giriş", 4, 6.0)
+    assert ders.ders_aciklamasi == "Programlama temelleri, algoritmalar ve temel veri yapıları."
+    assert ders.haftalik_konular == ["Algoritma temelleri", "Değişkenler", "Kontrol yapıları"]
+    assert ders.ogrenme_ciktilari == ["Temel algoritmalar geliştirebilme", "Basit programlar yazabilme"]
+    assert ders.guven_skoru == 0.9  # ETIKET yöntemi × 6/6
+    k = ders.alan_kanitlari
+    assert k.ders_kodu[0].metin == "Ders Kodu: BLM101" and k.ders_kodu[0].sayfa == 1
+    assert k.yerel_kredi[0].metin == "Kredi: 4 AKTS: 6"
+    assert [x.sayfa for x in k.haftalik_konular] == [1]
+    # "Kaynaklar" bölümü hiçbir alana karışmaz
+    assert "Örnek Kitap" not in str(cikti.sozlesme_json()["dersler"])
+
+
+def test_ders_aciklamasi_bulunmamasi(tmp_path):
+    satirlar = [s for s in TAM_DERS if s not in ("Dersin İçeriği", "Programlama temelleri, algoritmalar ve", "temel veri yapıları.")]
+    cikti = _tek_sayfa(tmp_path, BASLIK + satirlar)
+
+    ders = cikti.dersler[0]
+    assert ders.ders_aciklamasi is None and ders.alan_kanitlari.ders_aciklamasi is None
+    assert ders.guven_skoru == 0.75  # 0.90 × 5/6
+    assert cikti.ayrisma_durumu == AyrismaDurumu.kismi
+    assert _uyarilar(cikti) == {(UyariKodu.ders_aciklamasi_bulunamadi, "BLM101")}
+
+
+def test_aciklama_yalnizca_amactan_alinirsa_uyari(tmp_path):
+    satirlar = ["Dersin Amacı" if s == "Dersin İçeriği" else s for s in TAM_DERS]
+    cikti = _tek_sayfa(tmp_path, BASLIK + satirlar)
+    assert cikti.dersler[0].ders_aciklamasi == "Programlama temelleri, algoritmalar ve temel veri yapıları."
+    assert _uyarilar(cikti) == {(UyariKodu.aciklama_amactan_alindi, "BLM101")}
+
+
+def test_haftalik_konular_farkli_sayfalarda(tmp_path):
+    s1, s2 = Sayfa(), Sayfa()
+    s1.satirlar(50, 800, BASLIK + TAM_DERS[:9] + ["Sayfa 1/2"])  # 1. ve 2. hafta ilk sayfada
+    s2.satirlar(50, 800, ["Sayfa 2/2", "3. Hafta: Kontrol yapıları ve", "döngüler", "4. Hafta: Fonksiyonlar"] + TAM_DERS[10:])
+    cikti = _ayristir(pdf_yaz(tmp_path / "paket.pdf", [s1, s2]))
+
+    ders = cikti.dersler[0]
+    assert ders.haftalik_konular == ["Algoritma temelleri", "Değişkenler", "Kontrol yapıları ve döngüler", "Fonksiyonlar"]
+    assert [(k.sayfa, k.metin) for k in ders.alan_kanitlari.haftalik_konular] == [
+        (1, "1. Hafta: Algoritma temelleri 2. Hafta: Değişkenler"),
+        (2, "3. Hafta: Kontrol yapıları ve döngüler 4. Hafta: Fonksiyonlar"),
+    ]
+    assert [k.sayfa for k in ders.alan_kanitlari.ogrenme_ciktilari] == [2]
+    assert cikti.ayrisma_durumu == AyrismaDurumu.tamamlandi
+
+
+def test_ogrenme_ciktilari_bulunmamasi(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + TAM_DERS[:10] + ["Kaynaklar", "Örnek Kitap"])
+
+    ders = cikti.dersler[0]
+    assert ders.ogrenme_ciktilari is None  # boş liste değil null
+    assert ders.alan_kanitlari.ogrenme_ciktilari is None
+    assert _uyarilar(cikti) == {(UyariKodu.ogrenme_ciktilari_bulunamadi, "BLM101")}
+    assert cikti.sozlesme_json()["dersler"][0]["ogrenme_ciktilari"] is None
+
+
+def test_tablo_bicimindeki_ders_bilgileri_ve_haftalik_plan(tmp_path):
+    sayfa = Sayfa()
+    y = sayfa.satirlar(50, 800, BASLIK)
+    y = sayfa.tablo(50, y, [150, 250], [
+        ["Dersin Kodu", "BLM201"],
+        ["Dersin Adı", "Nesne Yönelimli Programlama"],
+        ["T+U+K", "2+2+3"],
+        ["AKTS", "5"],
+        ["Dersin İçeriği", "Sınıflar, nesneler ve kalıtım."],
+    ]) - 20
+    y = sayfa.satirlar(50, y, ["Haftalık Ders Planı"])
+    y = sayfa.tablo(50, y, [50, 350], [["Hafta", "Konular"], ["1", "Sınıflar"], ["2", "Kalıtım"]]) - 20
+    sayfa.satirlar(50, y, ["Learning Outcomes", "- Sınıf tasarlayabilme", "- Kalıtımı kullanabilme"])
+    cikti = _ayristir(pdf_yaz(tmp_path / "paket.pdf", [sayfa]))
+
+    ders = cikti.dersler[0]
+    assert (ders.ders_kodu, ders.ders_adi, ders.yerel_kredi, ders.akts) == ("BLM201", "Nesne Yönelimli Programlama", 3, 5.0)
+    assert ders.ders_aciklamasi == "Sınıflar, nesneler ve kalıtım."
+    assert ders.haftalik_konular == ["Sınıflar", "Kalıtım"]
+    assert ders.ogrenme_ciktilari == ["Sınıf tasarlayabilme", "Kalıtımı kullanabilme"]
+    assert cikti.ayrisma_durumu == AyrismaDurumu.tamamlandi
+
+
+def test_bir_pdfte_birden_fazla_ders(tmp_path):
+    ikinci = [s.replace("BLM101", "BLM102").replace("Programlamaya Giriş", "Veri Yapıları") for s in TAM_DERS]
+    cikti = _tek_sayfa(tmp_path, BASLIK + TAM_DERS + ikinci)
+    assert [(d.ders_kodu, d.ders_adi) for d in cikti.dersler] == [("BLM101", "Programlamaya Giriş"), ("BLM102", "Veri Yapıları")]
+    assert all(d.haftalik_konular and d.ogrenme_ciktilari for d in cikti.dersler)
+
+
+def test_etiketsiz_baslikli_ders(tmp_path):
+    satirlar = BASLIK + ["BLM301 - İşletim Sistemleri", "Ders Açıklaması: Süreçler ve bellek yönetimi.",
+                         "Weekly Topics", "Week 1 Süreçler", "Week 2 Bellek"]
+    ders = _tek_sayfa(tmp_path, satirlar).dersler[0]
+    assert (ders.ders_kodu, ders.ders_adi) == ("BLM301", "İşletim Sistemleri")
+    assert ders.ders_aciklamasi == "Süreçler ve bellek yönetimi."
+    assert ders.haftalik_konular == ["Süreçler", "Bellek"]
+
+
+def test_ondalikli_kredi_ve_eksik_kredi(tmp_path):
+    satirlar = [("Kredi: 2,5" if s.startswith("Kredi") else s) for s in TAM_DERS]
+    cikti = _tek_sayfa(tmp_path, BASLIK + satirlar)
+    assert cikti.dersler[0].yerel_kredi is None
+    assert _uyarilar(cikti) == {(UyariKodu.ondalikli_kredi, "BLM101")}
+
+    satirlar = [s for s in TAM_DERS if not s.startswith("Kredi")]
+    cikti = _tek_sayfa(tmp_path, BASLIK + satirlar, ad="eksik.pdf")
+    assert cikti.dersler[0].yerel_kredi is None and cikti.dersler[0].akts is None
+    assert _uyarilar(cikti) == {(UyariKodu.yerel_kredi_bulunamadi, "BLM101")}
+
+
+def test_ders_bulunamazsa_basarisiz(tmp_path):
+    cikti = _tek_sayfa(tmp_path, ["Bu belgede ders bilgisi yok."])
+    assert cikti.ayrisma_durumu == AyrismaDurumu.basarisiz and cikti.hata_kodu == HataKodu.ders_bulunamadi
+
+
+@pytest.mark.parametrize(
+    "hazirla, beklenen",
+    [
+        (lambda yol: yol.write_bytes(b"%PDF-1.4\nbozuk"), HataKodu.bozuk_pdf),
+        (lambda yol: pdf_yaz(yol, [Sayfa().metin(50, 800, "x")], sifreli=True), HataKodu.sifreli_pdf),
+        (lambda yol: pdf_yaz(yol, [Sayfa()]), HataKodu.bos_pdf),
+        (lambda yol: pdf_yaz(yol, [Sayfa().goruntu()]), HataKodu.goruntu_tabanli_pdf),
+    ],
+    ids=["bozuk", "sifreli", "bos_pdf", "goruntu_tabanli"],
+)
+def test_okunamayan_belge_basarisiz_cikti_doner(tmp_path, hazirla, beklenen):
+    yol = tmp_path / "paket.pdf"
+    hazirla(yol)
+    cikti = _ayristir(yol)
+    assert (cikti.ayrisma_durumu, cikti.hata_kodu, cikti.dersler) == (AyrismaDurumu.basarisiz, beklenen, [])
+
+
+# ── G5.1.1: tek bir dersin geçersiz alanı paketin geri kalanını düşürmez ──────────
+
+UZUN_AD = "Uzun " * 64  # 320 karakter; sözleşmede ders_adi en fazla 300
+GOVDE = TAM_DERS[3:]   # Açıklama, haftalık konular, öğrenme çıktıları, kaynaklar
+
+
+def _ders_satirlari(kod, ad, kredi="Kredi: 4   AKTS: 6"):
+    return ([f"Ders Kodu: {kod}"] if kod else []) + [f"Dersin Adı: {ad}", kredi] + GOVDE
+
+
+def _kucuk_yazili(tmp_path, satirlar):
+    # 320 karakterlik satır sayfaya sığsın diye küçük punto; ayrıştırma yazı boyutundan bağımsızdır.
+    sayfa = Sayfa()
+    sayfa.satirlar(20, 800, satirlar, aralik=4, boyut=2)
+    return _ayristir(pdf_yaz(tmp_path / "paket.pdf", [sayfa]))
+
+
+def _ozet(ders):
+    return (ders.ders_kodu, ders.ders_adi, ders.yerel_kredi, ders.akts, ders.ders_aciklamasi is not None,
+            ders.haftalik_konular is not None, ders.ogrenme_ciktilari is not None)
+
+
+def test_uzun_ders_adi_yalnizca_adi_bosaltir(tmp_path):
+    cikti = _kucuk_yazili(tmp_path, BASLIK + _ders_satirlari("BLM101", UZUN_AD))
+
+    assert cikti.ayrisma_durumu == AyrismaDurumu.kismi and cikti.hata_kodu is None
+    ders = cikti.dersler[0]
+    assert _ozet(ders) == ("BLM101", None, 4, 6.0, True, True, True)
+    assert ders.guven_skoru == 0.75  # 0.90 × 5/6: boşaltılan alan bulunan sayılmaz
+    assert [(u.kod, u.ders_kodu, u.alan) for u in cikti.uyarilar] == [
+        (UyariKodu.ders_adi_bulunamadi, "BLM101", "ders_adi")]
+    assert "Uzun" not in cikti.uyarilar[0].mesaj
+    # Kanıt güvenliği değişmez: kaynak satırın kanıtı sözleşme sınırında kısaltılmış olarak kalır.
+    assert all(len(k.metin) <= 300 for k in ders.alan_kanitlari.ders_adi)
+
+
+def test_iki_dersli_pakette_ikinci_dersin_uzun_adi_birinciyi_etkilemez(tmp_path):
+    cikti = _kucuk_yazili(tmp_path, BASLIK + _ders_satirlari("BLM101", "Programlamaya Giriş")
+                          + _ders_satirlari("BLM102", UZUN_AD, "Kredi: 3   AKTS: 5"))
+
+    assert [_ozet(d) for d in cikti.dersler] == [
+        ("BLM101", "Programlamaya Giriş", 4, 6.0, True, True, True),
+        ("BLM102", None, 3, 5.0, True, True, True),
+    ]
+    assert [(u.kod, u.ders_kodu) for u in cikti.uyarilar] == [(UyariKodu.ders_adi_bulunamadi, "BLM102")]
+
+
+def test_birden_fazla_hatali_ders_gecerli_dersleri_dusurmez(tmp_path):
+    cikti = _kucuk_yazili(tmp_path, BASLIK
+                          + _ders_satirlari("BLM101", UZUN_AD)
+                          + _ders_satirlari("BLM102", "Veri Yapıları", "Kredi: 3   AKTS: 5")
+                          + _ders_satirlari("BLM103", UZUN_AD, "Kredi: 45   AKTS: 85")
+                          + _ders_satirlari("BLM104", "Algoritmalar"))
+
+    assert [_ozet(d) for d in cikti.dersler] == [
+        ("BLM101", None, 4, 6.0, True, True, True),
+        ("BLM102", "Veri Yapıları", 3, 5.0, True, True, True),
+        ("BLM103", None, None, None, True, True, True),
+        ("BLM104", "Algoritmalar", 4, 6.0, True, True, True),
+    ]
+    assert sorted((u.kod.value, u.ders_kodu) for u in cikti.uyarilar) == [
+        ("ders_adi_bulunamadi", "BLM101"), ("ders_adi_bulunamadi", "BLM103"), ("yerel_kredi_bulunamadi", "BLM103")]
+
+
+def test_kodsuz_dersin_adi_gecersizse_ders_uyariyla_atlanir(tmp_path):
+    cikti = _kucuk_yazili(tmp_path, BASLIK + _ders_satirlari(None, UZUN_AD))
+    # Ne kod ne geçerli ad kaldı: ders sözleşmede yer alamaz; paket başka ders içermediği için başarısızdır.
+    assert (cikti.ayrisma_durumu, cikti.hata_kodu) == (AyrismaDurumu.basarisiz, HataKodu.ders_bulunamadi)
+
+
+def test_normal_paket_davranisi_degismez(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + TAM_DERS)
+    assert cikti.ayrisma_durumu == AyrismaDurumu.tamamlandi and cikti.uyarilar == []
+    assert _ozet(cikti.dersler[0]) == ("BLM101", "Programlamaya Giriş", 4, 6.0, True, True, True)
+    assert cikti.dersler[0].guven_skoru == 0.90
+
+
+def test_beklenmeyen_programlama_hatasi_gizlenmez(tmp_path, monkeypatch, caplog):
+    def bozuk_akts_oku(deger):
+        raise RuntimeError("programlama hatası")
+
+    monkeypatch.setattr(ortak, "akts_oku", bozuk_akts_oku)
+    cikti = _tek_sayfa(tmp_path, BASLIK + TAM_DERS)
+
+    assert (cikti.ayrisma_durumu, cikti.hata_kodu) == (AyrismaDurumu.basarisiz, HataKodu.beklenmeyen_hata)
+    assert any(kayit.exc_info and kayit.exc_info[0] is RuntimeError for kayit in caplog.records)
+
+
+def test_model_duzeyindeki_dogrulama_hatasi_yutulmaz():
+    ayristirici = ders_paketi._Ayristirici(PdfIcerigi(sayfalar=[]))
+    with pytest.raises(ValueError):  # Kod ve ad hiç yok: alan değil model kuralı; ele alınmaz, yukarı iletilir
+        ayristirici._ders_ciktisi(ders_paketi._Ders())

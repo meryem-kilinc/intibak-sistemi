@@ -1,0 +1,406 @@
+"""
+Ders bilgi paketi ayrıştırıcısı (kural tabanlı, LLM kullanılmaz).
+
+Belge, `pdf_okuyucu`nun öğe akışı üzerinden yukarıdan aşağıya ve sayfalar arasında kesintisiz okunur.
+Bir PDF'te birden fazla ders bulunabilir.
+
+1. Etiketli alanlar: "Ders Kodu: BLM101", "Dersin Adı | Programlamaya Giriş", "Kredi: 4",
+   "T+U+K: 3+2+4", "AKTS: 6". Aynı satırda birden fazla etiket olabilir. Tablo satırlarında hücre
+   sınırı (" | ") iki nokta yerine geçer.
+2. Ders sınırı: Zaten kodu (veya adı) olan derste yeni bir "Ders Kodu" (veya "Ders Adı") etiketi
+   görülünce yeni ders başlar. Belgede hiç ders kodu etiketi yoksa "BLM101 - Programlamaya Giriş"
+   biçimindeki başlık satırları ders başlangıcı sayılır.
+3. Bölümler: bilinen bir başlık ("Dersin İçeriği", "Haftalık Konular", "Öğrenme Çıktıları" ve
+   İngilizce karşılıkları) ile başlar; bir sonraki başlıkta, durdurucu başlıkta ("Kaynaklar",
+   "Değerlendirme", "Ön Koşul" ...), etiketli alanda veya yeni derste biter. Sayfa geçişi bölümü bitirmez;
+   sayfa numarası satırları ("Sayfa 2/3") atlanır.
+4. Haftalık konular: "1. Hafta: ...", "Hafta 1 - ...", "1 | ...", "1) ..." gibi numaralı satırlar ayrı
+   konudur; numarasız satır bir önceki konunun devamıdır. Hiç numaralı satır yoksa her satır bir konudur.
+   Öğrenme çıktıları için madde işaretleri ("-", "•", "1.", "ÖÇ1") aynı biçimde kullanılır.
+5. Ders açıklaması: "Ders Açıklaması / Dersin İçeriği / Course Description" bölümü. Yalnızca
+   "Dersin Amacı" bulunursa açıklama ondan alınır ve `aciklama_amactan_alindi` uyarısı eklenir.
+
+Bulunamayan alanlar null kalır (listeler boş liste değil null). Her alanın kanıtı sayfa bazında
+`alan_kanitlari` içinde tutulur; bir bölüm birden fazla sayfaya yayılırsa her sayfa için ayrı kanıt bulunur.
+"""
+
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+from pydantic import ValidationError
+
+from app.agents.parser import ortak
+from app.agents.parser.pdf_okuyucu import Oge, PdfIcerigi
+from app.agents.parser.sozlesme import (
+    AlanKanitlari,
+    AyrismaDurumu,
+    DersPaketiCiktisi,
+    DersPaketiDersi,
+    HataKodu,
+    Kanit,
+    Uyari,
+    UyariKodu,
+)
+
+logger = logging.getLogger(__name__)
+
+PARSER_SURUMU = "ders-paketi-0.1.4"
+BEKLENEN_ALANLAR = 6  # ders_kodu, ders_adi, yerel_kredi, ders_aciklamasi, haftalik_konular, ogrenme_ciktilari
+# Ders oluşturulurken doğrulamadan geçmeyen alan için mevcut uyarı kodları (AKTS için kod yoktur).
+_ALAN_UYARILARI = {
+    "ders_kodu": (UyariKodu.ders_kodu_bulunamadi, "ders kodu"),
+    "ders_adi": (UyariKodu.ders_adi_bulunamadi, "ders adı"),
+    "yerel_kredi": (UyariKodu.yerel_kredi_bulunamadi, "yerel kredi"),
+    "ders_aciklamasi": (UyariKodu.ders_aciklamasi_bulunamadi, "ders açıklaması"),
+    "haftalik_konular": (UyariKodu.haftalik_konular_bulunamadi, "haftalık konular"),
+    "ogrenme_ciktilari": (UyariKodu.ogrenme_ciktilari_bulunamadi, "öğrenme çıktıları"),
+}
+
+_ETIKETLER = {
+    "kod": ("dersin kodu", "ders kodu", "course code", "kodu", "code"),
+    "ad": ("dersin adi", "ders adi", "course name", "course title", "adi"),
+    "tuk": ("teori+uygulama+kredi", "t+u+k", "t + u + k", "t-u-k"),
+    "kredi": ("yerel kredi", "ulusal kredi", "kredisi", "kredi", "local credit", "national credit", "credits", "credit"),
+    "akts": ("akts kredisi", "ects credit", "akts", "ects"),
+}
+_ETIKET_DESENI = re.compile(
+    r"(?<![a-z0-9+])("
+    + "|".join(sorted({re.escape(e) for es in _ETIKETLER.values() for e in es}, key=len, reverse=True))
+    + r")\s*[:|]\s*"
+)
+_ETIKET_ALANI = {e: alan for alan, es in _ETIKETLER.items() for e in es}
+
+_BOLUMLER = {
+    "aciklama": ("ders aciklamasi", "dersin aciklamasi", "dersin icerigi", "ders icerigi", "icerik",
+                 "course description", "course content", "description", "content"),
+    "amac": ("dersin amaci", "ders amaci", "amac", "course objectives", "course objective", "objectives", "aim"),
+    "haftalik": ("haftalik konular", "haftalik ders konulari", "haftalik ders plani", "haftalik icerik",
+                 "haftalik program", "ders plani", "weekly topics", "weekly schedule", "weekly course plan",
+                 "course outline", "konular"),
+    "ciktilar": ("dersin ogrenme ciktilari", "ders ogrenme ciktilari", "ogrenme ciktilari", "ogrenme kazanimlari",
+                 "course learning outcomes", "learning outcomes", "kazanimlar"),
+    "dur": ("kaynaklar", "ders kitabi", "yardimci kaynaklar", "onerilen kaynaklar", "kaynak kitap",
+            "degerlendirme sistemi", "degerlendirme", "olcme ve degerlendirme", "on kosul dersleri", "on kosul",
+            "onkosul", "on sartlar", "akts is yuku", "is yuku", "program ciktilari", "program ciktilariyla iliskisi",
+            "ogretim yontemleri", "ogretim yontem ve teknikleri", "ders koordinatoru", "ogretim elemani",
+            "ogretim elemanlari", "dersin dili", "dersin turu", "dersin seviyesi", "dersin verilis sekli",
+            "references", "textbook", "assessment", "evaluation", "prerequisites", "workload",
+            "teaching methods", "language", "instructor", "course coordinator"),
+}
+_BOLUM_BASLIGI = {b: bolum for bolum, bs in _BOLUMLER.items() for b in bs}
+_BASLIK_NUMARASI = re.compile(r"^\d{1,2}(?:\.\d{1,2})*[.)]?\s+")
+_SAYFA_NUMARASI = re.compile(r"^(?:(?:sayfa|page)\s*\d+(?:\s*/\s*\d+)?|\d+\s*/\s*\d+|\d{1,3})$")
+_HAFTA_TABLO_BASLIGI = re.compile(r"^(?:hafta|week)(?:\s*\|?\s*(?:konular?|topics?|icerik|konusu|content))*$")
+_HAFTA_ISARETI = re.compile(
+    r"^(?:(?:hafta|week)\s*(?P<n1>\d{1,2})|(?P<n2>\d{1,2})\s*\.?\s*(?:hafta|week))\s*[.):\-–|]?\s*"
+    r"|^(?P<n3>\d{1,2})\s*(?:[.):\-–|]\s*|\s+(?=\S))"
+)
+_MADDE_ISARETI = re.compile(r"^(?:[-•*▪●◦–]\s*|\d{1,2}\s*[.):\-|]\s*|(?:oc|oc-|lo|lo-|c)\s*\d{1,2}\s*[.):\-|]?\s*)")
+_BASLIKLI_DERS = re.compile(rf"^(?P<kod>{ortak.DERS_KODU_DESENI})\s*[-–:|]\s*(?P<ad>.+)$")
+
+
+@dataclass
+class _Bolum:
+    alan: str
+    satirlar: List[Tuple[int, str]] = field(default_factory=list)  # (sayfa, metin)
+
+
+@dataclass
+class _Ders:
+    degerler: Dict[str, object] = field(default_factory=dict)
+    kanitlar: Dict[str, List[Kanit]] = field(default_factory=dict)
+    bolumler: Dict[str, List[Tuple[int, str]]] = field(default_factory=dict)
+    sorunlar: List[Tuple[UyariKodu, str, str, int]] = field(default_factory=list)  # (kod, alan, mesaj, sayfa)
+
+    def bos(self) -> bool:
+        return not (self.degerler.get("ders_kodu") or self.degerler.get("ders_adi"))
+
+    def kanit_ekle(self, alan: str, oge: Oge, metin: Optional[str] = None):
+        # siki=False: bu belgede "Adı:" ders adı etiketidir, kişisel etiket değildir.
+        k = ortak.kanit(oge.sayfa, metin or oge.metin, siki=False)
+        if k:
+            self.kanitlar.setdefault(alan, []).append(k)
+
+
+def _baslik_coz(metin: str) -> Optional[Tuple[str, str]]:
+    """Satır bir bölüm başlığıysa (bölüm, aynı satırdaki içerik) döner."""
+    if len(metin) > 120:
+        return None
+    sade = _BASLIK_NUMARASI.sub("", ortak.sadelestir(metin))
+    fark = len(ortak.sadelestir(metin)) - len(sade)
+    temiz = sade.strip(" :|")
+    if temiz in _BOLUM_BASLIGI:
+        return _BOLUM_BASLIGI[temiz], ""
+    for baslik in sorted(_BOLUM_BASLIGI, key=len, reverse=True):
+        eslesme = re.match(rf"^{re.escape(baslik)}\s*[:|]\s*(?=\S)", sade)
+        if eslesme:
+            return _BOLUM_BASLIGI[baslik], ortak.normallestir(metin[fark + eslesme.end():])
+    return None
+
+
+def _etiketleri_coz(metin: str) -> List[Tuple[str, str]]:
+    """Satırdaki 'Etiket: değer' çiftlerini (alan, değer) olarak döner."""
+    sade = ortak.sadelestir(metin)
+    eslesmeler = list(_ETIKET_DESENI.finditer(sade))
+    if not eslesmeler or eslesmeler[0].start() != 0:
+        return []
+    sonuc = []
+    for i, e in enumerate(eslesmeler):
+        bitis = eslesmeler[i + 1].start() if i + 1 < len(eslesmeler) else len(metin)
+        deger = metin[e.end():bitis].strip(" |:")
+        sonuc.append((_ETIKET_ALANI[e.group(1)], ortak.normallestir(deger)))
+    return sonuc
+
+
+def _maddelere_bol(satirlar: List[Tuple[int, str]], isaret: re.Pattern) -> List[Tuple[int, str]]:
+    """Satırları maddelere böler. Döner: (sayfa, madde) listesi."""
+    isaretli_var = any(isaret.match(ortak.sadelestir(m)) for _, m in satirlar)
+    maddeler: List[List] = []
+    for sayfa, metin in satirlar:
+        eslesme = isaret.match(ortak.sadelestir(metin))
+        if not isaretli_var:
+            maddeler.append([sayfa, metin])
+        elif eslesme:
+            icerik = metin[eslesme.end():].strip(" |:-–")
+            maddeler.append([sayfa, icerik])
+        elif maddeler:
+            maddeler[-1][1] = f"{maddeler[-1][1]} {metin}".strip()
+    return [(s, ortak.normallestir(m.replace(" | ", " "))) for s, m in maddeler if m and m.strip()]
+
+
+def _sayfa_kanitlari(satirlar: List[Tuple[int, str]]) -> Optional[List[Kanit]]:
+    """Bölüm satırlarından sayfa başına bir kanıt üretir."""
+    sayfalar: Dict[int, List[str]] = {}
+    for sayfa, metin in satirlar:
+        sayfalar.setdefault(sayfa, []).append(metin)
+    kanitlar = [ortak.kanit(s, " ".join(m), siki=False) for s, m in sorted(sayfalar.items())]
+    kanitlar = [k for k in kanitlar if k]
+    return kanitlar or None
+
+
+class _Ayristirici:
+    def __init__(self, icerik: PdfIcerigi):
+        self.icerik = icerik
+        self.dersler: List[_Ders] = []
+        self.ders = _Ders()
+        self.bolum: Optional[_Bolum] = None
+
+    def _bolumu_kapat(self):
+        if self.bolum and self.bolum.satirlar:
+            self.ders.bolumler.setdefault(self.bolum.alan, []).extend(self.bolum.satirlar)
+        self.bolum = None
+
+    def _yeni_ders(self):
+        self._bolumu_kapat()
+        if not self.ders.bos():
+            self.dersler.append(self.ders)
+        self.ders = _Ders()
+
+    def _etiket_isle(self, oge: Oge, alan: str, deger: str):
+        d = self.ders
+        if alan == "kod":
+            kod = ortak.ders_kodu_normallestir(deger)
+            if not kod:
+                bulunan = re.search(ortak.DERS_KODU_DESENI, deger.upper())
+                kod = ortak.ders_kodu_normallestir(bulunan.group(0)) if bulunan else None
+            if kod:
+                if d.degerler.get("ders_kodu"):
+                    self._yeni_ders()
+                    d = self.ders
+                d.degerler["ders_kodu"] = kod
+                d.kanit_ekle("ders_kodu", oge)
+        elif alan == "ad" and deger:
+            if d.degerler.get("ders_adi") and not self.kod_etiketi_var:
+                self._yeni_ders()
+                d = self.ders
+            d.degerler.setdefault("ders_adi", deger)
+            d.kanit_ekle("ders_adi", oge)
+        elif alan in ("kredi", "tuk") and "yerel_kredi" not in d.degerler:
+            sayilar = re.findall(r"\d{1,2}(?:[.,]\d{1,2})?", deger)
+            if not sayilar:
+                return
+            ham = sayilar[-1] if alan == "tuk" else sayilar[0]
+            kredi, sorun = ortak.kredi_oku(ham)
+            d.degerler["yerel_kredi"] = kredi
+            d.kanit_ekle("yerel_kredi", oge)
+            if sorun == "ondalikli":
+                d.sorunlar.append((UyariKodu.ondalikli_kredi, "yerel_kredi",
+                                   "Yerel kredi ondalıklı; ondalıklı yerel kredi kabul edilmez.", oge.sayfa))
+        elif alan == "akts" and "akts" not in d.degerler:
+            sayilar = re.findall(r"\d{1,2}(?:[.,]\d{1,2})?", deger)
+            if sayilar:
+                d.degerler["akts"] = ortak.akts_oku(sayilar[0])
+                d.kanit_ekle("akts", oge)
+
+    def _oge_isle(self, oge: Oge):
+        metin = oge.metin
+        sade = ortak.sadelestir(metin)
+        # Kişisel veri içeren satır (etiketle başlayan, güçlü etiket veya kişisel değer içeren) hiçbir alana alınmaz.
+        if _SAYFA_NUMARASI.match(sade) or ortak.kisisel_veri_iceriyor(metin, ad_etiketi=False):
+            return
+
+        etiketler = _etiketleri_coz(metin)
+        if etiketler:
+            self._bolumu_kapat()
+            for alan, deger in etiketler:
+                self._etiket_isle(oge, alan, deger)
+            return
+
+        if not self.kod_etiketi_var:
+            baslikli = _BASLIKLI_DERS.match(metin)
+            if baslikli and len(metin) <= 120:
+                self._yeni_ders()
+                self.ders.degerler["ders_kodu"] = ortak.ders_kodu_normallestir(baslikli.group("kod"))
+                self.ders.degerler["ders_adi"] = ortak.normallestir(baslikli.group("ad"))
+                self.ders.kanit_ekle("ders_kodu", oge)
+                self.ders.kanit_ekle("ders_adi", oge)
+                return
+
+        baslik = _baslik_coz(metin)
+        if baslik:
+            self._bolumu_kapat()
+            alan, satir_ici = baslik
+            if alan != "dur":
+                self.bolum = _Bolum(alan=alan)
+                if satir_ici:
+                    self.bolum.satirlar.append((oge.sayfa, satir_ici))
+            return
+
+        if self.bolum is not None and not _HAFTA_TABLO_BASLIGI.match(sade):
+            self.bolum.satirlar.append((oge.sayfa, metin))
+
+    def _ders_ciktisi(self, d: _Ders) -> Tuple[Optional[DersPaketiDersi], List[Uyari]]:
+        uyarilar: List[Uyari] = []
+        kod = d.degerler.get("ders_kodu")
+        # Uyarı mesajlarına ders adı veya ham metin yazılmaz; yalnızca doğrulanmış ders kodu.
+        etiket = kod or "Kodu okunamayan ders"
+
+        def uyar(kod_, alan, mesaj, sayfa=None):
+            uyarilar.append(Uyari(kod=kod_, mesaj=mesaj, ders_kodu=kod, alan=alan, sayfa=sayfa))
+
+        kanitlar = dict(d.kanitlar)
+        aciklama = None
+        if d.bolumler.get("aciklama"):
+            aciklama = ortak.normallestir(" ".join(m.replace(" | ", " ") for _, m in d.bolumler["aciklama"]))
+            kanitlar["ders_aciklamasi"] = _sayfa_kanitlari(d.bolumler["aciklama"])
+        elif d.bolumler.get("amac"):
+            aciklama = ortak.normallestir(" ".join(m.replace(" | ", " ") for _, m in d.bolumler["amac"]))
+            kanitlar["ders_aciklamasi"] = _sayfa_kanitlari(d.bolumler["amac"])
+            uyar(UyariKodu.aciklama_amactan_alindi, "ders_aciklamasi",
+                 f"{etiket}: 'Ders açıklaması/içeriği' bölümü yok; açıklama 'Dersin Amacı' bölümünden alındı.")
+
+        haftalik = _maddelere_bol(d.bolumler.get("haftalik", []), _HAFTA_ISARETI) or None
+        if haftalik:
+            kanitlar["haftalik_konular"] = _sayfa_kanitlari(d.bolumler["haftalik"])
+        ciktilar = _maddelere_bol(d.bolumler.get("ciktilar", []), _MADDE_ISARETI) or None
+        if ciktilar:
+            kanitlar["ogrenme_ciktilari"] = _sayfa_kanitlari(d.bolumler["ciktilar"])
+
+        for sorun_kodu, alan, mesaj, sayfa in d.sorunlar:
+            uyar(sorun_kodu, alan, f"{etiket}: {mesaj}", sayfa)
+        eksikler = [
+            ("ders_kodu", kod, UyariKodu.ders_kodu_bulunamadi, "ders kodu"),
+            ("ders_adi", d.degerler.get("ders_adi"), UyariKodu.ders_adi_bulunamadi, "ders adı"),
+            ("ders_aciklamasi", aciklama, UyariKodu.ders_aciklamasi_bulunamadi, "ders açıklaması"),
+            ("haftalik_konular", haftalik, UyariKodu.haftalik_konular_bulunamadi, "haftalık konular"),
+            ("ogrenme_ciktilari", ciktilar, UyariKodu.ogrenme_ciktilari_bulunamadi, "öğrenme çıktıları"),
+        ]
+        if not any(s[0] == UyariKodu.ondalikli_kredi for s in d.sorunlar):
+            eksikler.insert(2, ("yerel_kredi", d.degerler.get("yerel_kredi"), UyariKodu.yerel_kredi_bulunamadi, "yerel kredi"))
+        for alan, deger, kod_, ad in eksikler:
+            if deger is None:
+                uyar(kod_, alan, f"{etiket}: {ad} bulunamadı.")
+
+        degerler = {
+            "ders_kodu": kod,
+            "ders_adi": d.degerler.get("ders_adi"),
+            "yerel_kredi": d.degerler.get("yerel_kredi"),
+            "ders_aciklamasi": aciklama,
+            "haftalik_konular": [m for _, m in haftalik] if haftalik else None,
+            "ogrenme_ciktilari": [m for _, m in ciktilar] if ciktilar else None,
+        }
+        alan_kanitlari = AlanKanitlari(**{k: v for k, v in kanitlar.items() if v})
+
+        def olustur():
+            bulunan = sum(v is not None for v in degerler.values())
+            return DersPaketiDersi(
+                **degerler,
+                akts=akts,
+                alan_kanitlari=alan_kanitlari,
+                guven_skoru=ortak.guven_skoru(ortak.YONTEM_ETIKET, bulunan, BEKLENEN_ALANLAR),
+            )
+
+        # Bir alan sözleşme doğrulamasından geçmezse (ör. 300 karakteri aşan ders adı) yalnızca o alan null yapılır
+        # ve uyarılır; hata diğer derslere yayılmaz. Yalnızca alan düzeyindeki pydantic `ValidationError` ele alınır;
+        # model düzeyindeki hata veya başka bir istisna yakalanmaz (`ayristir` onu `beklenmeyen_hata` olarak loglar).
+        akts = d.degerler.get("akts")
+        try:
+            return olustur(), uyarilar
+        except ValidationError as hata:
+            gecersiz = {ayrinti["loc"][0] for ayrinti in hata.errors() if ayrinti["loc"]}
+            if not gecersiz or not gecersiz <= (set(degerler) | {"akts"}):
+                raise
+        for alan in sorted(gecersiz):
+            if alan == "akts":
+                akts = None  # AKTS için uyarı kodu yok (v1.2)
+            else:
+                degerler[alan] = None
+                kod_, ad = _ALAN_UYARILARI[alan]
+                uyar(kod_, alan, f"{etiket}: {ad} bulunamadı.")
+            # Değer mesaja ve loga yazılmaz; yalnızca alan adı.
+            logger.warning("Ders paketi dersinin '%s' alanı sözleşme doğrulamasından geçmedi; alan boş bırakıldı.", alan)
+        if not degerler["ders_kodu"] and not degerler["ders_adi"]:
+            return None, uyarilar  # Kod ve ad olmadan ders sözleşmede yer alamaz; sorun uyarılarla bildirildi
+        return olustur(), uyarilar
+
+    def calistir(self) -> DersPaketiCiktisi:
+        ogeler = self.icerik.ogeler()
+        self.kod_etiketi_var = any(
+            alan == "kod" for oge in ogeler for alan, _ in _etiketleri_coz(oge.metin)
+        )
+        kurum, kurum_kaniti, bolum, bolum_kaniti = ortak.kurum_ve_bolum_bul(ortak.baslik_satirlari(ogeler))
+        for oge in ogeler:
+            self._oge_isle(oge)
+        self._yeni_ders()
+
+        if not self.dersler:
+            return basarisiz_cikti(HataKodu.ders_bulunamadi)
+
+        dersler, uyarilar = [], []
+        if kurum is None:
+            uyarilar.append(Uyari(kod=UyariKodu.kurum_bulunamadi, mesaj="Kurum (üniversite) adı bulunamadı."))
+        if bolum is None:
+            uyarilar.append(Uyari(kod=UyariKodu.bolum_bulunamadi, mesaj="Bölüm adı bulunamadı."))
+        for sayfa in self.icerik.sayfalar:
+            if sayfa.metinsiz_goruntu:
+                uyarilar.append(Uyari(kod=UyariKodu.goruntu_tabanli_sayfa, sayfa=sayfa.numara,
+                                      mesaj=f"{sayfa.numara}. sayfa görüntü tabanlı; bu sayfa okunamadı."))
+        for d in self.dersler:
+            ders, ders_uyarilari = self._ders_ciktisi(d)
+            if ders is not None:
+                dersler.append(ders)
+            uyarilar.extend(ders_uyarilari)
+        if not dersler:
+            return basarisiz_cikti(HataKodu.ders_bulunamadi)
+
+        return DersPaketiCiktisi(
+            parser_surumu=PARSER_SURUMU,
+            ayrisma_durumu=AyrismaDurumu.kismi if uyarilar else AyrismaDurumu.tamamlandi,
+            uyarilar=uyarilar,
+            kurum=kurum,
+            kurum_kaniti=kurum_kaniti,
+            bolum=bolum,
+            bolum_kaniti=bolum_kaniti,
+            dersler=dersler,
+        )
+
+
+def basarisiz_cikti(hata_kodu: HataKodu) -> DersPaketiCiktisi:
+    return DersPaketiCiktisi(parser_surumu=PARSER_SURUMU, ayrisma_durumu=AyrismaDurumu.basarisiz, hata_kodu=hata_kodu)
+
+
+def ders_paketi_ayristir(icerik: PdfIcerigi) -> DersPaketiCiktisi:
+    """Okunmuş PDF içeriğinden ders bilgi paketi çıktısı üretir."""
+    return _Ayristirici(icerik).calistir()

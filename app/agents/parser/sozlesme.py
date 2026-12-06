@@ -71,6 +71,9 @@ class UyariKodu(str, Enum):
     yerel_kredi_bulunamadi = "yerel_kredi_bulunamadi"
     ondalikli_kredi = "ondalikli_kredi"
     not_bulunamadi = "not_bulunamadi"
+    # Ders kaydı olma ihtimali yüksek bir satır ders olarak işlenemedi (GÖREV 5.7). Mesajda satırın ham metni
+    # bulunmaz; yalnızca sayfa, satır sırası ve atlanma nedeni (ve biçimi doğrulanmış ders kodu) yer alır.
+    ders_satiri_atlandi = "ders_satiri_atlandi"
     ders_aciklamasi_bulunamadi = "ders_aciklamasi_bulunamadi"
     aciklama_amactan_alindi = "aciklama_amactan_alindi"
     haftalik_konular_bulunamadi = "haftalik_konular_bulunamadi"
@@ -83,11 +86,13 @@ class UyariSeviyesi(str, Enum):
     eksik = "eksik"   # Değerlendirme için gerekli bir bilgi eksik veya belirsiz
 
 
-# Şimdilik yalnızca AGNO uyarıları için tanımlıdır; diğer kodların seviyesi v1.2'de belirlenecek.
+# Şimdilik yalnızca AGNO ve atlanan ders satırı uyarıları için tanımlıdır; diğer kodların seviyesi v1.2'de belirlenecek.
 UYARI_SEVIYELERI = {
     UyariKodu.agno_bulunamadi: UyariSeviyesi.eksik,
     UyariKodu.agno_belirsiz: UyariSeviyesi.eksik,
     UyariKodu.agno_100luk: UyariSeviyesi.eksik,
+    UyariKodu.ders_satiri_atlandi: UyariSeviyesi.eksik,  # Belgedeki olası bir ders çıktıda yok
+    UyariKodu.kredi_sutunu_belirsiz: UyariSeviyesi.eksik,  # Yerel kredi okunamadı; başlıksız satırlar atlanmış olabilir
 }
 
 

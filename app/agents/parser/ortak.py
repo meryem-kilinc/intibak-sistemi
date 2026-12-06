@@ -163,6 +163,51 @@ def ders_kodu_mu(deger: Optional[str]) -> bool:
     return ders_kodu_normallestir(deger) is not None
 
 
+# ── Ders adayının yapısal kontrolü ────────────────────────────────────────────
+# Ders kodu desenine (2–5 harf + 3–4 rakam) uyan ama ders olmayan metinler: "AKTS 240 kredilik program...",
+# "YÖK 2547 sayılı Kanun...", "ŞUBAT 2024 tarihinde...", "MADDE 1234 hükümleri...", "NO 2020 123456 ...".
+# Bu kontrol yalnızca satırda başka bir ders kanıtı (harf notu, sütunlarla hizalı sayılar) YOKSA uygulanır;
+# kredi veya not eksikliği tek başına bir dersi elemez.
+_DERS_DISI_ONEKLER = frozenset({
+    "akts", "ects", "yok", "madde", "kanun", "sayi", "sayfa", "no", "tc", "tckn", "ogr", "tel", "gsm", "faks", "fax",
+    "yil", "tarih", "ocak", "subat", "mart", "nisan", "mayis", "eylul", "ekim", "kasim",
+})
+_KOD_ONEKI = re.compile(r"^[^\d\s\-]+")
+
+
+def ders_disi_metin(kod_ham: str, ad: Optional[str]) -> bool:
+    """Ders koduyla başlayan bu metin bir ders kaydı değil mi (ölçü, mevzuat, tarih, kimlik bilgisi, cümle)?
+
+    Ders dışı sayılır:
+      - Kod öneki bilinen bir ders dışı kelime: AKTS, YÖK, MADDE, KANUN, ay adları, NO, TC, TEL ...
+      - "Ad" kısmı sayıyla başlıyor ("NO 2020 123456 ...", "TC 100 000 001 46"): ders adı sayıyla başlamaz.
+      - "Ad" kısmı küçük harfle başlıyor ("... sayılı Kanun", "... kredilik program"): cümle devamıdır.
+      - "Ad" kısmı küçük harfli bir kelime ve noktayla bitiyor ("... uygulanır."): cümledir. Kısaltmalar
+        ("Müh. Mat.") ve büyük harfle başlayan kelimeler bu kurala girmez.
+    Ad yoksa (yalnızca kod) yalnızca önek kuralı uygulanır.
+    """
+    onek = _KOD_ONEKI.match(sadelestir(kod_ham))
+    if onek and onek.group(0) in _DERS_DISI_ONEKLER:
+        return True
+    if not ad:
+        return False
+    kelimeler = ad.split(" ")
+    if kelimeler[0].isdigit() or (ad[0].isalpha() and ad[0].islower()):
+        return True
+    son = kelimeler[-1]
+    return son.endswith(".") and len(son.rstrip(".")) >= 4 and son.rstrip(".").islower()
+
+
+# Ders adında ve transkript satırında 9 haneden uzun bağımsız sayı bulunmaz; bulunuyorsa etiketi okunamamış
+# bir öğrenci/kimlik numarasıdır (iki sütunlu sayfada yan sütundan karışmış olabilir). Yalnızca bu kısa alanlarda
+# uygulanır; ders içeriğinde ISBN, standart ve mevzuat numaraları doğal olarak geçer (GÖREV 3.1).
+_UZUN_NUMARA = re.compile(r"(?<![\d.,/\-])\d{9,}(?![\d.,/\-])")
+
+
+def uzun_numara_iceriyor(metin: Optional[str]) -> bool:
+    return bool(metin and _UZUN_NUMARA.search(normallestir(metin)))
+
+
 def kredi_oku(deger: Optional[str]) -> Tuple[Optional[int], Optional[str]]:
     """Yerel krediyi okur. Döner: (kredi, sorun).
 
@@ -229,6 +274,21 @@ def kisisel_veri_iceriyor(metin: Optional[str], siki: bool = False, ad_etiketi: 
     else:
         metin_ici = _METIN_ICI_TUM_ETIKET if ad_etiketi else _METIN_ICI_TUM_ETIKET_ADSIZ
     return bool(satir_basi.search(sade) or metin_ici.search(sade)) or kisisel_deger_iceriyor(metin)
+
+
+def kisisel_etiketle_baslar(metin: Optional[str]) -> bool:
+    """Metin açık bir kişisel bilgi etiketiyle mi başlıyor?
+
+    Açık etiket: iki nokta (veya "|") ile biten kişisel bilgi etiketi ("Öğr. No:", "T.C. Kimlik No:", "Adı:",
+    "E-posta:", "Tel:", "DOB:"); iki nokta olmadan, etiketin hemen ardından numara ("Öğr. No 2020123456",
+    "TCKN 10000000146", "TC 10000000146") veya doğum tarihi etiketinin hemen ardından tarih ("Doğum Tarihi
+    25.12.2004"). İki noktasız ve ardından değer gelmeyen etiket kelimeleri ("Telefon ve Telsiz", "Kimlik Kuramı",
+    "Öğrenci Toplulukları") ile etiketsiz değerler (e-posta, telefon, TC numarası) etiket sayılmaz.
+    """
+    if not metin:
+        return False
+    sade = sadelestir(metin)
+    return bool(_SATIR_BASI_ETIKET.match(sade) or _ETIKETLI_NUMARA.match(sade) or _DOGUM_TARIHI.match(sade))
 
 
 def kisisel_etiketten_once(metin: str) -> str:

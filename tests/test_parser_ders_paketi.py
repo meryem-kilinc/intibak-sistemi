@@ -279,3 +279,15 @@ def test_model_duzeyindeki_dogrulama_hatasi_yutulmaz():
     ayristirici = ders_paketi._Ayristirici(PdfIcerigi(sayfalar=[]))
     with pytest.raises(ValueError):  # Kod ve ad hiç yok: alan değil model kuralı; ele alınmaz, yukarı iletilir
         ayristirici._ders_ciktisi(ders_paketi._Ders())
+
+
+# ── G5.2 / K2: ders başlığına benzeyen mevzuat/tarih satırları ders üretmez ──────
+
+def test_baslikli_paket_mevzuat_ve_tarih_satirlarindan_ders_uretmez(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + ["BLM101 - Programlamaya Giriş", "Kredi: 4   AKTS: 6"] + GOVDE
+                       + ["BLM102 - Veri Yapıları", "Kredi: 3   AKTS: 5"] + GOVDE
+                       + ["MADDE 1234: Bu yönetmelik hükümleri uygulanır.", "ŞUBAT 2024 - tarihinde güncellenmiştir.",
+                          "YÖK 2547 - Sayılı Kanun"])
+    assert [(d.ders_kodu, d.ders_adi, d.yerel_kredi) for d in cikti.dersler] == [
+        ("BLM101", "Programlamaya Giriş", 4), ("BLM102", "Veri Yapıları", 3)]
+    assert not any(u.ders_kodu in ("MADDE1234", "ŞUBAT2024", "YÖK2547") for u in cikti.uyarilar)

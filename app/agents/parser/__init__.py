@@ -67,14 +67,16 @@ def _kisisel_veri_son_kontrolu(cikti, basarisiz):
         yeni.append({"kod": UyariKodu.kisisel_veri_ayiklandi.value, "alan": alan, "ders_kodu": ders_kodu,
                      "sayfa": sayfa, "mesaj": f"Kişisel veri içerdiği için '{alan}' alanı boş bırakıldı."})
 
-    def metin_alani(sozluk, alan, siki, ders_kodu=None, sayfa=None):
-        if isinstance(sozluk.get(alan), str) and supheli(sozluk[alan], siki):
+    def metin_alani(sozluk, alan, siki, ders_kodu=None, sayfa=None, numara=False):
+        # numara=True: kısa alanlarda (ders adı) etiketsiz 9+ haneli numara da kişisel sayılır (ortak.uzun_numara_iceriyor).
+        deger = sozluk.get(alan)
+        if isinstance(deger, str) and (supheli(deger, siki) or (numara and ortak.uzun_numara_iceriyor(deger))):
             sozluk[alan] = None
             ayikla(alan, ders_kodu, sayfa)
 
-    def kanit_alani(sozluk, alan, ders_kodu=None):
+    def kanit_alani(sozluk, alan, ders_kodu=None, numara=False):
         kanit = sozluk.get(alan)
-        if kanit and supheli(kanit["metin"], True):
+        if kanit and (supheli(kanit["metin"], True) or (numara and ortak.uzun_numara_iceriyor(kanit["metin"]))):
             sozluk[alan] = None
             ayikla(alan, ders_kodu, kanit["sayfa"])
 
@@ -103,7 +105,7 @@ def _kisisel_veri_son_kontrolu(cikti, basarisiz):
         metin_alani(ders, "ders_kodu", siki=True, sayfa=sayfa_bul("ders_kodu"))
         kod = ders["ders_kodu"]
         for alan in ("ders_adi", "not", "donem"):
-            metin_alani(ders, alan, siki=transkript_mi, ders_kodu=kod, sayfa=sayfa_bul(alan))
+            metin_alani(ders, alan, siki=transkript_mi, ders_kodu=kod, sayfa=sayfa_bul(alan), numara=alan == "ders_adi")
         for alan in _UZUN_METIN_ALANLARI:
             deger = ders.get(alan)
             if isinstance(deger, str):
@@ -112,11 +114,14 @@ def _kisisel_veri_son_kontrolu(cikti, basarisiz):
                 ders[alan] = None
                 ayikla(alan, kod, sayfa_bul(alan))
         if transkript_mi:
-            kanit_alani(ders, "kanit", ders_kodu=kod)
+            kanit_alani(ders, "kanit", ders_kodu=kod, numara=True)  # Transkript satırında 9+ haneli sayı olmaz
         else:
             for alan, kanitlar in ders["alan_kanitlari"].items():
                 if kanitlar:
-                    temiz = [k for k in kanitlar if not supheli(k["metin"], False)]
+                    # Ders adı/kodu kanıtı kısa bir satırdır; içerik kanıtlarında (ISBN, mevzuat no) numara kuralı yok.
+                    numara = alan in ("ders_kodu", "ders_adi")
+                    temiz = [k for k in kanitlar if not supheli(k["metin"], False)
+                             and not (numara and ortak.uzun_numara_iceriyor(k["metin"]))]
                     if len(temiz) != len(kanitlar):
                         ders["alan_kanitlari"][alan] = temiz or None
                         ayikla(f"alan_kanitlari.{alan}", kod, kanit_sayfasi(kanitlar))

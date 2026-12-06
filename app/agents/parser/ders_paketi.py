@@ -46,7 +46,7 @@ from app.agents.parser.sozlesme import (
 
 logger = logging.getLogger(__name__)
 
-PARSER_SURUMU = "ders-paketi-0.1.4"
+PARSER_SURUMU = "ders-paketi-0.1.5"
 BEKLENEN_ALANLAR = 6  # ders_kodu, ders_adi, yerel_kredi, ders_aciklamasi, haftalik_konular, ogrenme_ciktilari
 # Ders oluşturulurken doğrulamadan geçmeyen alan için mevcut uyarı kodları (AKTS için kod yoktur).
 _ALAN_UYARILARI = {
@@ -250,7 +250,8 @@ class _Ayristirici:
 
         if not self.kod_etiketi_var:
             baslikli = _BASLIKLI_DERS.match(metin)
-            if baslikli and len(metin) <= 120:
+            # "MADDE 1234: Bu yönetmelik ...", "ŞUBAT 2024 - tarihinde ..." ders başlığı değildir (ortak.ders_disi_metin).
+            if baslikli and len(metin) <= 120 and not ortak.ders_disi_metin(baslikli.group("kod"), baslikli.group("ad")):
                 self._yeni_ders()
                 self.ders.degerler["ders_kodu"] = ortak.ders_kodu_normallestir(baslikli.group("kod"))
                 self.ders.degerler["ders_adi"] = ortak.normallestir(baslikli.group("ad"))

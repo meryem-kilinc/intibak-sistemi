@@ -2,16 +2,32 @@
 
 | | |
 |---|---|
-| Belge durumu | **Taslak (GÖREV 6.0)** – Matching Agent kodlamasından önce gözden geçirilmeli |
+| Belge sürümü | **v1.1** – proje lideri kararları işlendi (bkz. [Değişiklik notu](#değişiklik-notu-v11)) |
 | Parser sözleşmesi | v1.1 (`app/agents/parser/sozlesme.py`, `SOZLESME_SURUMU = "1.1"`) |
-| Parser sürümleri | `transkript-0.2.9`, `ders-paketi-0.1.5` (çalışma dizinindeki, henüz commit edilmemiş kod) |
+| Parser sürümleri | `transkript-0.2.9`, `ders-paketi-0.1.5` (`auth-test`, commit `c65a078`) |
 | Kapsam | Parser çıktısının Matching Agent'a hangi koşullarla ve hangi biçimde aktarılacağı |
+
+### Değişiklik notu (v1.1)
+
+v1.0, GÖREV 6.0 kapsamında hazırlanıp Matching Agent geliştiricisine teslim edildi. v1.1'de açık kalan konular için proje liderinin kararları işlendi:
+
+| Konu | v1.0 | v1.1 kararı | Sorumlu |
+|---|---|---|---|
+| Ham çıktı, düzeltme ve onay kaydı (U2, U3) | Karar gerekli | Her analizin bir **düzeltme sürüm numarası** olur; onay kaydı onayladığı sürümü saklar; onayın geçerliliği hesaplanır (§3) | Miray (veritabanı), Meryem (API) |
+| `petition_courses` yerel kredi (U4) | Karar gerekli | Yerel kredi sütunu eklenecek (§6) | Miray |
+| Hedef (KSÜ) ders içeriği (U5) | Kaynak yok | KSÜ ders belgesi sisteme **elle yüklenecek**; hedef ders bilgisi bu belgeden alınacak (§2.4) | Teknik ayrıntılar: Aslı (Matching) |
+| Belge türü adları (U9) | Eşleme yok | Karar gerektirmez; eşleme API genişletmesinde tek yerde tanımlanacak | Meryem |
+| Ders adı uzunluğu (U10) | 300 / 200 | Veritabanı sınırı 300'e yükseltilecek | Miray |
+| Yüklenebilen dosya türü (U13, yeni) | — | **Yalnızca PDF** kabul edilecek | Meryem (API) |
+
+Uygulanmadıkça bu kararlar kodda yoktur; ilgili satırlar **[KARARLAŞTIRILDI]** ile işaretlenmiştir.
 
 Bu belgede iki tür bilgi var. Ayırt etmek için şu işaretler kullanılır:
 
 - **[MEVCUT]** Kodda bugün bulunan yapı. Dosya ve alan adlarıyla verilmiştir.
 - **[ÖNERİ]** Henüz kodda olmayan, bu belgenin önerdiği yapı. Uygulanmadan önce onaylanmalıdır.
 - **[KARAR GEREKLİ]** Kod veya görev tanımı yanıt vermiyor; ekip kararı gerekiyor. Belge burada varsayım yapmaz.
+- **[KARARLAŞTIRILDI]** Proje lideri karar verdi (v1.1); henüz kodda uygulanmadı.
 
 ---
 
@@ -22,6 +38,7 @@ Bu belgede iki tür bilgi var. Ayırt etmek için şu işaretler kullanılır:
 - Öğrencinin dilekçedeki ders eşleştirmeleri `petition_courses` tablosunda (`PetitionCourse`) tutulur. Bu veriyi öğrenci elle girer; Parser'dan gelmez.
 - Öğretim elemanı değerlendirmesi (`PUT /petitions/{id}/degerlendirme`) ders bazında `karar` ve `gerekce` kaydeder. Parser çıktısının doğrulanması veya düzeltilmesi için bir yapı yoktur.
 - Matching Agent ve Policy Agent için kod yoktur.
+- Belge yükleme API'si bugün PDF, JPG ve PNG kabul eder (`app/core/dosyalar.py`, `IZINLI_TURLER`). Parser yalnızca PDF okur.
 
 ---
 
@@ -101,7 +118,7 @@ Güven skoru bir **ayrıştırma kalitesi göstergesidir**. Ders benzerliği de�
 
 ## 2. Matching'e aktarılacak nihai veri yapısı [ÖNERİ]
 
-> Bu bölümdeki yapıların **hiçbiri kodda yoktur.** Pydantic modeli olarak `app/agents/matching/` altında, Matching kodlamasıyla birlikte yazılması önerilir. Yeni veritabanı tabloları gerekiyorsa Alembic migration ile eklenmelidir; mevcut tablolar değiştirilmez.
+> Bu bölümdeki yapıların **hiçbiri kodda yoktur.** Pydantic modeli olarak `app/agents/matching/` altında, Matching kodlamasıyla birlikte yazılması önerilir. Gerekli tablo ve sütunlar agent'lar için yapılan veritabanı genişletmesiyle eklenir (Miray).
 
 ### 2.1 İlke
 
@@ -121,7 +138,7 @@ MatchingGirdisi
   kaynak_bolum: str | null
   mevcut_agno: float | null            # Matching kullanmaz; Policy için taşınır (bkz. §7)
   kaynak_dersler: List[KaynakDers]
-  hedef_dersler: List[HedefDers]       # [KARAR GEREKLİ] kaynağı yok, bkz. §2.4
+  hedef_dersler: List[HedefDers]       # elle yüklenen KSÜ ders belgesinden; yapıyı Matching belirler (§2.4)
   kaynak_belgeler: List[KaynakBelge]   # izlenebilirlik
 ```
 
@@ -160,12 +177,13 @@ Bir kaynak dersin notu ve dönemi transkriptten, içeriği (açıklama, konular,
 - **[ÖNERİ]** Birleştirme anahtarı, normalleştirilmiş `ders_kodu` (aynı kod, aynı kaynak kurum) olsun. Kodu olmayan derste otomatik birleştirme yapılmasın; öğretim elemanı eşleştirsin.
 - **[KARAR GEREKLİ]** Kredi iki belgede farklıysa hangisinin geçerli olacağı belirlenmeli. Belge, çelişkinin onay ekranında gösterilmesini ve öğretim elemanının birini seçmesini önerir; otomatik seçim yapılmamalı.
 
-### 2.4 Hedef (KSÜ) dersler – kaynak yok
+### 2.4 Hedef (KSÜ) dersler
 
-Matching, kaynak dersi bir hedef dersle karşılaştırır. Bugün hedef ders hakkında kodda yalnızca öğrencinin dilekçeye yazdığı iki alan vardır: `petition_courses.hedef_ders_kodu` ve `hedef_ders_adi`.
+Matching, kaynak dersi bir hedef dersle karşılaştırır.
 
-- Hedef dersin yerel kredisi, açıklaması, haftalık konuları ve öğrenme çıktıları **hiçbir tabloda veya modülde yoktur.**
-- **[KARAR GEREKLİ]** Hedef ders içeriğinin kaynağı belirlenmeli. Seçenekler: KSÜ ders kataloğu tablosu, KSÜ ders paketlerinin Parser'dan geçirilmesi, ya da yalnızca ad ve koda dayalı eşleştirme. Bu karar verilmeden `HedefDers` yapısı tanımlanamaz. Bu belge yapıyı uydurmaz.
+- **[MEVCUT]** Bugün hedef ders hakkında kodda yalnızca öğrencinin dilekçeye yazdığı iki alan vardır: `petition_courses.hedef_ders_kodu` ve `hedef_ders_adi`. Hedef dersin yerel kredisi, açıklaması, haftalık konuları ve öğrenme çıktıları hiçbir tabloda veya modülde yoktur.
+- **[KARARLAŞTIRILDI]** Hedef (KSÜ) ders içeriği sisteme **elle yüklenen belge** üzerinden alınacak.
+- `HedefDers` yapısı ve hedef belgenin işlenmesine ilişkin teknik ayrıntılar Matching Agent geliştirmesi kapsamında belirlenir. Bu belge bu yapıyı tanımlamaz.
 
 ### 2.5 Dilekçedeki öğrenci girişi (`petition_courses`) ile ilişki
 
@@ -192,13 +210,19 @@ Matching, kaynak dersi bir hedef dersle karşılaştırır. Bugün hedef ders ha
 3. **Yeni değerler Parser sözleşmesinin kurallarına uymalıdır.** Örneğin `yerel_kredi` 0–30 arası tam sayı olmalı ve kişisel veri içermemelidir.
 4. **Öğretim elemanı ders ekleyebilir ve dersi "ders değil" olarak işaretleyebilir.** Örneğin `ders_satiri_atlandi` uyarısındaki bir satırı elle girebilir. Bu da ayrı kayıttır; `alan_kaynaklari = "ogretim_elemani"` olur.
 
-**[KARAR GEREKLİ]** Bu kayıtlar için veritabanı tasarımı (tablo adları, JSON sütunu veya alan bazında satır) Matching kodlamasından önce kararlaştırılmalı. Mevcut tablolar değiştirilmeden yeni tablolarla yapılması önerilir.
+**[KARARLAŞTIRILDI] Düzeltme sürümü:** Her analizin (ham Parser çıktısı ve ona bağlı düzeltmeler) bir **düzeltme sürüm numarası** vardır. Yeni bir düzeltme sürüm numarasını artırır. Tablo adları ve sütun ayrıntıları veritabanı genişletmesinde belirlenir (Miray).
 
 ### 3.2 Onay
 
 - Onay **dilekçe bazındadır** ve kaynak belgelerin her biri (transkript, ders paketleri) için ayrı ayrı verilir.
-- Onayı `hoca` rolündeki kullanıcı verir. Onay kaydı şunları içerir: onaylayan kullanıcı, tarih, onaylanan ham çıktı kaydı ve düzeltmelerin o anki listesi.
-- Onaydan sonra düzeltme yapılırsa onay düşer ve yeniden onay gerekir.
+- Onayı `hoca` rolündeki kullanıcı verir. Onay kaydı şunları içerir: onaylayan kullanıcı, tarih, onaylanan analiz ve **onaylanan düzeltme sürüm numarası**.
+- **[KARARLAŞTIRILDI]** Onayın geçerliliği bir sütunda tutulmaz, **hesaplanır**:
+
+  ```
+  onay geçerli  ⇔  onaylanan düzeltme sürümü == analizin güncel düzeltme sürümü
+  ```
+
+  Onaydan sonra yapılan düzeltme sürümü artırır; böylece onay kendiliğinden geçersiz olur ve yeniden onay gerekir. Ayrı bir "geçerli" sütunu tutulmaz, çünkü düzeltmeyle birlikte güncellenmesi unutulursa tutarsızlık oluşur.
 
 ### 3.3 Onaysız verinin Matching'e aktarılmasının engellenmesi
 
@@ -210,7 +234,7 @@ Matching, kaynak dersi bir hedef dersle karşılaştırır. Bugün hedef ders ha
 | K2 | Onaylanan ham çıktının `ayrisma_durumu` ≠ `basarisiz` | Girdi oluşturulmaz (öğretim elemanı dersleri elle girmediyse) |
 | K3 | Her kaynak derste `ders_kodu` veya `ders_adi` dolu | Bu ders girdiye konmaz |
 | K4 | Engelleyici uyarıların her biri öğretim elemanınca kapatılmış (§5) | Girdi oluşturulmaz |
-| K5 | Onaydan sonra düzeltme yapılmamış | Girdi oluşturulmaz; yeniden onay gerekir |
+| K5 | Onaylanan düzeltme sürümü, güncel düzeltme sürümüne eşit (§3.2) | Girdi oluşturulmaz; yeniden onay gerekir |
 
 **[KARAR GEREKLİ]** Ders paketi onayı zorunlu mu? Ders paketi olmadan (yalnızca kod, ad ve krediyle) Matching yapılabilir mi? Belge bunu açık bırakıyor. Yapılabilirse ilgili `KaynakDers` içerik alanları null olur.
 
@@ -260,7 +284,7 @@ Aşağıdaki "işlem sınıfı" Parser'daki seviyeden **ayrı bir kavramdır.** 
 | `kisisel_veri_ayiklandi` | Alan / ders | Onayda gösterilir | Alan null yapıldı. Değer hiçbir yere taşınmaz; öğretim elemanı gerekirse alanı PDF'e bakarak girer. |
 | `agno_bulunamadi`, `agno_belirsiz`, `agno_100luk` | Belge | Bilgi (Matching için) | Matching AGNO kullanmaz; Policy'yi ilgilendirir |
 | `kurum_bulunamadi`, `bolum_bulunamadi`, `donem_bulunamadi` | Belge | Bilgi | |
-| `goruntu_tabanli_sayfa` | Sayfa | **Engelleyici** | Sayfa okunmadı (OCR yok); üzerindeki dersler eksik olabilir |
+| `goruntu_tabanli_sayfa` | Sayfa | **Engelleyici** | Sayfa okunmadı (OCR yok); üzerindeki dersler eksik olabilir. Yalnızca PDF kabul edilse de (U13) taranmış PDF metin içermediği için bu uyarı yine oluşabilir. |
 | `ders_aciklamasi_bulunamadi`, `aciklama_amactan_alindi`, `haftalik_konular_bulunamadi`, `ogrenme_ciktilari_bulunamadi` | Ders paketi dersi | Onayda gösterilir | İçerik karşılaştırması kısıtlı yapılır |
 
 **[KARAR GEREKLİ]** Engelleyici sınıfı yukarıda öneri olarak verildi. Kesinleşmesi için ekip onayı gerekiyor. Bu sınıfların ileride Parser v1.2 `seviye` alanıyla nasıl ilişkilendirileceği de belirlenmeli.
@@ -284,7 +308,9 @@ Aşağıdaki "işlem sınıfı" Parser'daki seviyeden **ayrı bir kavramdır.** 
 | Yalnızca AKTS içeren belgede yerel kredi null kalır ve `yalnizca_akts` uyarısı eklenir. | [MEVCUT] |
 | Metin başlığındaki "AKTS Kredi" ifadesi, başlıkta başka kredi sütunu yoksa iki ayrı sütun (AKTS, Kredi) olarak okunur. "AKTS Kredisi" ve "ECTS Credits" tek AKTS sütunudur. | [MEVCUT] G5.6 |
 
-**Uyuşmazlık [MEVCUT]:** Dilekçe tablosunda kaynak ders için **`kaynak_akts` sütunu var, yerel kredi sütunu yok** (`PetitionCourse.kaynak_akts`, `PetitionCourseBase.kaynak_akts`). Bu, "yerel kredi kullanılır, AKTS kullanılmaz" kuralıyla çelişir. **[KARAR GEREKLİ]** Matching'in krediyi bu tablodan okuması mümkün değildir. Kredi doğrulanmış Parser görünümünden (§2) alınmalıdır. Tabloya yerel kredi sütunu eklenip eklenmeyeceği ayrı bir karardır; bu görevde tablolar değiştirilmemiştir.
+**Uyuşmazlık [MEVCUT]:** Dilekçe tablosunda kaynak ders için **`kaynak_akts` sütunu var, yerel kredi sütunu yok** (`PetitionCourse.kaynak_akts`, `PetitionCourseBase.kaynak_akts`). Bu, "yerel kredi kullanılır, AKTS kullanılmaz" kuralıyla çelişir.
+
+**[KARARLAŞTIRILDI]** `petition_courses` tablosuna yerel kredi sütunu eklenecek (Miray, veritabanı genişletmesi). Matching yine de krediyi öğrencinin elle girdiği değerden değil, doğrulanmış Parser görünümünden (§2) almalıdır.
 
 ---
 
@@ -317,30 +343,38 @@ Sınır kuralları:
 
 | # | Konu | Durum |
 |---|---|---|
-| U1 | Parser API'ye ve veritabanına bağlı değil | Parser'ı çağıran endpoint, servis ve tablo yok |
-| U2 | Ham Parser çıktısının saklanması | Tablo yok |
-| U3 | Öğretim elemanı düzeltme ve onay kaydı | Yapı yok. Mevcut değerlendirme yalnızca ders kararı (`karar`, `gerekce`) tutar. |
-| U4 | `petition_courses` içinde yerel kredi | Yok; yalnızca `kaynak_akts` var (§6) |
-| U5 | Hedef (KSÜ) ders içeriği ve kredisi | Yok; yalnızca `hedef_ders_kodu`, `hedef_ders_adi` var (§2.4) |
+| U1 | Parser API'ye ve veritabanına bağlı değil | Parser'ı çağıran endpoint, servis ve tablo yok. Veritabanı ve API genişletmesi sürüyor. |
+| U2 | Ham Parser çıktısının saklanması | Tablo yok. **[KARARLAŞTIRILDI]** Düzeltme sürümlü analiz kaydı (§3.1) |
+| U3 | Öğretim elemanı düzeltme ve onay kaydı | Yapı yok. Mevcut değerlendirme yalnızca ders kararı (`karar`, `gerekce`) tutar. **[KARARLAŞTIRILDI]** Onay, onayladığı düzeltme sürümünü saklar; geçerlilik hesaplanır (§3.2) |
+| U4 | `petition_courses` içinde yerel kredi | Yok; yalnızca `kaynak_akts` var. **[KARARLAŞTIRILDI]** Sütun eklenecek (§6) |
+| U5 | Hedef (KSÜ) ders içeriği ve kredisi | Yok; yalnızca `hedef_ders_kodu`, `hedef_ders_adi` var. **[KARARLAŞTIRILDI]** Elle yüklenen belgeden alınacak (§2.4) |
 | U6 | Transkript dersi ↔ ders paketi dersi ↔ dilekçe dersi bağlantısı | Yok (§2.3, §2.5) |
 | U7 | Uyarı seviyesi | JSON'da yok; yalnızca 5 kod için tanımlı (§5.1) |
 | U8 | Bilinmeyen harf notu ayrımı | Çıktıda ayrım ve uyarı kodu yok (§4.4) |
-| U9 | Belge türü adları | Veritabanında `DosyaTurEnum.ders_icerigi`, API'de `ders_icerikleri`; bu ikisinin eşlemesi `app/core/etiketler.py` içinde var. Parser'da tür `BelgeTuru.ders_bilgi_paketi`; veritabanı türü ile Parser türü arasındaki eşleme kodda tanımlı değil. |
-| U10 | Ad uzunluğu | Parser `ders_adi` ≤300; `petition_courses.kaynak_ders_adi` `String(200)`. Parser'dan dilekçe tablosuna aktarılırsa kesilme riski var. |
+| U9 | Belge türü adları | Veritabanında `DosyaTurEnum.ders_icerigi`, API'de `ders_icerikleri`; bu ikisinin eşlemesi `app/core/etiketler.py` içinde var. Parser'da tür `BelgeTuru.ders_bilgi_paketi`; veritabanı türü ile Parser türü arasındaki eşleme kodda tanımlı değil. Karar gerektirmez; eşleme API genişletmesinde tek yerde tanımlanacak. |
+| U10 | Ad uzunluğu | Parser `ders_adi` ≤300; `petition_courses.kaynak_ders_adi` `String(200)`. **[KARARLAŞTIRILDI]** Veritabanı sınırı 300'e yükseltilecek |
 | U11 | `ParserGirdisi.belge_id` | İsteğe bağlı; `documents.id` ile bağlantı zorunlu değil. Onay ve izlenebilirlik için zorunlu hale gelmesi gerekebilir [KARAR GEREKLİ]. |
 | U12 | Satır sırası | Yalnızca uyarı mesajı metninde var; ayrı bir alan değil (§5.3) |
+| U13 | Yüklenebilen dosya türleri | API bugün PDF, JPG ve PNG kabul eder (`app/core/dosyalar.py`); Parser görüntü dosyası okuyamaz. **[KARARLAŞTIRILDI]** Yalnızca PDF kabul edilecek (API genişletmesi). Taranmış PDF yine yüklenebilir; bu durumda `goruntu_tabanli_sayfa` uyarısı oluşur (§5.2). |
 
 ---
 
 ## 9. Karar gerektiren konuların listesi
 
-1. Hedef (KSÜ) ders içeriğinin ve kredisinin kaynağı (§2.4, U5).
-2. Ham çıktı, düzeltme ve onay için veritabanı tasarımı (§3.1, U2, U3).
-3. Ders paketi onayı zorunlu mu (§3.3)?
-4. Transkript ve ders paketi kredi çelişkisinin çözümü (§2.3).
-5. Dilekçe dersleri ile transkript dersleri arasındaki farkların ele alınması (§2.5).
-6. Engelleyici uyarı sınıfının kesinleştirilmesi (§5.2).
-7. Güven skorunun Matching'de kullanımı (§1.4).
-8. Adı olmayan dersin Matching'e girip girmeyeceği (§4.2).
-9. Geçerli not listesi, sayısal not ve AGNO kurallarının Policy'de tanımlanması (§4.4, §4.5).
-10. `petition_courses` tablosuna yerel kredi eklenip eklenmeyeceği (§6, U4).
+**Kararlaştırılanlar (v1.1):**
+
+1. ~~Hedef (KSÜ) ders içeriğinin kaynağı~~: elle yüklenen belge (§2.4, U5). Teknik ayrıntılar Matching geliştirmesine aittir.
+2. ~~Ham çıktı, düzeltme ve onay tasarımı~~: düzeltme sürüm numarası ve hesaplanan onay geçerliliği (§3.1, §3.2, U2, U3).
+3. ~~`petition_courses` yerel kredi~~: sütun eklenecek (§6, U4).
+4. ~~Ders adı uzunluğu~~: 300 (U10).
+5. ~~Dosya türü~~: yalnızca PDF (U13).
+
+**Açık kalanlar:**
+
+6. Ders paketi onayı zorunlu mu (§3.3)?
+7. Transkript ve ders paketi kredi çelişkisinin çözümü (§2.3).
+8. Dilekçe dersleri ile transkript dersleri arasındaki farkların ele alınması (§2.5).
+9. Engelleyici uyarı sınıfının kesinleştirilmesi (§5.2).
+10. Güven skorunun Matching'de kullanımı (§1.4).
+11. Adı olmayan dersin Matching'e girip girmeyeceği (§4.2).
+12. Geçerli not listesi, sayısal not ve AGNO kurallarının Policy'de tanımlanması (§4.4, §4.5).

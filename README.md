@@ -4,6 +4,8 @@ Bu proje, üniversitelerde öğrencilerin ders intibak süreçlerini dijitalleş
 
 > ✅ **İlk prototip tamamlandı ve sunuldu.** Prototip; gerçek PostgreSQL veritabanı ve FastAPI backend'i ile çalışan React arayüzü üzerinden, uçtan uca bir senaryo ile gösterilmiştir (bkz. [Prototip Senaryosu](#-prototip-senaryosu)).
 
+> 🔄 **Mevcut aşama: Agent geliştirme (ikinci prototip).** Parser Agent tamamlandı. Agent'lar için veritabanı ve API genişletmesi sürüyor; Matching Agent ve Policy Agent geliştirilecek (bkz. aşağıdaki **Agent Mimarisi** bölümü). Sürüm numarası, bütün agent'lar tamamlanıp `main` dalına alınana kadar **0.1.0** olarak kalır.
+
 ---
 
 ## 📌 Projenin Amacı ve Temel Özellikleri
@@ -22,9 +24,9 @@ Sistemde üç temel aktör için rol bazlı yetkilendirme modeli benimsenmiştir
 
 | Üye | Rol | Branch |
 |-----|-----|--------|
-| Miray | Backend, Veritabanı & Entegrasyon | `backend` |
-| Meryem | API, Authentication, Dilekçe / Değerlendirme / Belge / Arşiv API'leri & Testler | `auth-test` |
-| Aslı | Frontend (React/Vite) & API Bağlantısı | `frontend` |
+| Miray | Backend, Veritabanı & Entegrasyon · Agent'lar için veritabanı genişletmesi · Policy Agent | `backend` |
+| Meryem | API, Authentication, Dilekçe / Değerlendirme / Belge / Arşiv API'leri & Testler · Agent'lar için API genişletmesi · Parser Agent | `auth-test` |
+| Aslı | Frontend (React/Vite) & API Bağlantısı · Matching Agent | `frontend` |
 
 ### Miray – Backend, Veritabanı ve Entegrasyon
 - PostgreSQL veritabanının kurulması ve yapılandırılması
@@ -36,6 +38,8 @@ Sistemde üç temel aktör için rol bazlı yetkilendirme modeli benimsenmiştir
 - Test kullanıcıları ve örnek intibak dilekçesi içeren `seed.py` verilerinin hazırlanması
 - FastAPI backend uygulama iskeletinin ve CORS konfigürasyonunun oluşturulması, `GET /health`
 - **Frontend ve backend kodlarının `backend` dalında birleştirilmesi** ve prototipin gerçek veritabanı ile çalıştırılması
+- **Agent aşaması:** Agent'lar için gerekli veritabanı genişletmesi (analiz ve onay kayıtları, yerel kredi sütunu vb.) *(devam ediyor)*
+- **Policy Agent:** Matching sonuçlarına akademik intibak kurallarını uygular; kural ihlallerini, eksik ve belirsiz durumları raporlar; gerekçe, uyarı ve öneri üretir. **Nihai akademik kararı vermez**; karar öğretim elemanına aittir. *(planlandı)*
 
 ### Meryem – API, Authentication, İş Kuralları ve Testler
 - API sözleşmesinin ve endpoint mimarisinin hazırlanması
@@ -48,6 +52,8 @@ Sistemde üç temel aktör için rol bazlı yetkilendirme modeli benimsenmiştir
 - **Arşiv API'si** (`POST /petitions/{id}/arsiv`) ve arşivlenmiş dilekçede değişiklik engelleri
 - Backend kodu ↔ frontend etiketi dönüşümlerinin tek merkezde toplanması (`app/core/etiketler.py`)
 - İzole SQLite üzerinde çalışan **288 otomatik backend testi** (`tests/`)
+- **Parser Agent** (`app/agents/parser/`): transkript ve ders bilgi paketi PDF'lerinden kural tabanlı veri çıkarımı ve **646 Parser / PDF okuyucu testi** *(tamamlandı)*
+- **Agent aşaması:** Agent'lar için gerekli API genişletmesi; Miray ile birlikte veritabanı ve API genişletmesi *(devam ediyor)*
 
 ### Aslı – Frontend ve API Bağlantısı
 - React + Vite + Tailwind CSS ile kullanıcı arayüzü
@@ -57,6 +63,8 @@ Sistemde üç temel aktör için rol bazlı yetkilendirme modeli benimsenmiştir
 - Dilekçe PDF / yazdırma çıktısı ve komisyon formu yazdırma
 - Frontend'in gerçek API'ye bağlanması: `src/services/api.js` (Axios, otomatik Bearer token, 401'de oturum kapatma), `auth.js`, `petition.js`
 - Rol bazlı sayfa koruması (`ProtectedRoute`)
+- **Matching Agent:** Kaynak ve hedef (KSÜ) derslerin ad, açıklama, haftalık konu ve öğrenme çıktısı benzerliği; yerel kredi kuralları; kabul / ret / belirsiz eşleşme sonuçları ve gerekçeleri *(planlandı)*
+- Bütün agent'lar tamamlandıktan sonra gerekli frontend düzenlemeleri
 
 ---
 
@@ -66,6 +74,7 @@ Sistemde üç temel aktör için rol bazlı yetkilendirme modeli benimsenmiştir
 - **Veritabanı & ORM:** PostgreSQL, SQLAlchemy (2.0.30), Psycopg2
 - **Veri Doğrulama:** Pydantic (2.7.1), Pydantic-Settings
 - **Kimlik Doğrulama & Güvenlik:** JWT (`python-jose`), şifreleme (`passlib`, `bcrypt==3.2.2`)
+- **PDF İşleme:** pdfplumber (0.11.4) – Parser Agent için metin ve tablo çıkarımı (OCR yoktur)
 - **Frontend:** React 19, Vite, Tailwind CSS, React Router, Axios
 - **Test:** pytest, httpx (FastAPI TestClient), izole in-memory SQLite
 - **Versiyon Kontrolü & Süreç:** Git & GitHub
@@ -175,6 +184,51 @@ Sistem bu akışa ek olarak şunları da destekler: değerlendirmeyi taslak olar
 
 ---
 
+## 🤖 Agent Mimarisi (İkinci Prototip)
+
+İkinci prototipte intibak değerlendirmesi, öğretim elemanına yardımcı olan üç agent ile desteklenecektir. Agent'lar **karar vermez**; nihai akademik karar her zaman öğretim elemanına aittir.
+
+```text
+PDF belgeler ──► Parser Agent ──► Öğretim elemanı onayı ──► Matching Agent ──► Policy Agent ──► Öğretim elemanı kararı
+(transkript,     (alan çıkarımı)   (düzeltme ve onay)      (ders eşleştirme)  (akademik kurallar)
+ ders paketi)
+```
+
+| Agent | Görevi | Sorumlu | Durum |
+|---|---|---|---|
+| Parser Agent | PDF'ten ders, kredi, not, dönem, AGNO ve ders içeriği çıkarır | Meryem | ✅ Tamamlandı (API'ye bağlı değil) |
+| Matching Agent | Kaynak dersleri KSÜ hedef dersleriyle karşılaştırır, eşleşme önerisi ve gerekçe üretir | Aslı | ⏳ Planlandı |
+| Policy Agent | Akademik intibak kurallarını uygular, ihlal ve eksikleri raporlar | Miray | ⏳ Planlandı |
+
+### Parser Agent
+
+- **Girdi:** Transkript veya ders bilgi paketi (PDF). Kural tabanlıdır; OCR ve LLM kullanmaz.
+- **Transkriptten:** ders kodu, ders adı, yerel kredi, AKTS, not, dönem, AGNO.
+- **Ders paketinden:** ders kodu, ders adı, yerel kredi, ders açıklaması, haftalık konular, öğrenme çıktıları.
+- **Çıktı sözleşmesi v1.1** (`app/agents/parser/sozlesme.py`): `ayrisma_durumu` (`tamamlandi` / `kismi` / `basarisiz`), uyarı kodları, kanıt (sayfa + satır) ve `guven_skoru`.
+- **Sürümler:** `transkript-0.2.9`, `ders-paketi-0.1.5`.
+- **Temel kurallar:**
+  - Bulunamayan alan tahmin edilmez; `null` bırakılır ve uyarı eklenir.
+  - Hesaplamalarda yerel kredi kullanılır; AKTS hesaplamada kullanılmaz.
+  - Ondalıklı kredi kabul edilmez.
+  - Ders olabileceği hâlde işlenemeyen satırlar `ders_satiri_atlandi` uyarısıyla raporlanır.
+- **Kişisel veri koruması:** Öğrenci adı, öğrenci numarası, TC kimlik numarası, e-posta, telefon ve doğum tarihi çıktıya ve uyarı mesajlarına girmez. Ayıklanan alan `kisisel_veri_ayiklandi` uyarısıyla bildirilir.
+- **Sınırlar:**
+  - Parser henüz API'ye ve veritabanına bağlı değildir.
+  - Taranmış (görüntü tabanlı) sayfalar okunamaz; `goruntu_tabanli_sayfa` uyarısı verilir.
+
+### Parser–Matching entegrasyon sözleşmesi
+
+Parser çıktısının Matching Agent'a hangi koşullarla aktarılacağı [docs/parser-matching-entegrasyon-sozlesmesi.md](docs/parser-matching-entegrasyon-sozlesmesi.md) belgesinde tanımlanmıştır:
+- Ham Parser çıktısı değiştirilmez.
+- Öğretim elemanı düzeltmeleri ayrı tutulur ve sürüm numarasıyla izlenir.
+- Matching yalnızca onaylanmış veriyi kullanır.
+- AKTS ve yerel kredi ayrımı.
+- Uyarı kodlarının ele alınması.
+- Agent'lar arasındaki sorumluluk sınırları.
+
+---
+
 ## 🛠️ Yerel Kurulum ve Çalıştırma Adımları
 
 Miray veritabanını yerel PostgreSQL kurulumu üzerinden çalıştırmaktadır. Docker kullanımı zorunlu değildir (tercihe bağlıdır).
@@ -276,6 +330,12 @@ Proje kök dizininde:
 python -m pytest tests -v
 ```
 
+### Yalnızca Parser testleri
+```bash
+python -m pytest tests/test_parser*.py tests/test_pdf_okuyucu.py
+```
+Parser testleri gerçek belge kullanmaz; test PDF'leri `tests/pdf_uretici.py` ile sentetik verilerle üretilir.
+
 ### Test veritabanı
 - Testler her test için sıfırdan oluşturulan **izole bir in-memory SQLite veritabanı** kullanır ve test bitince bu veritabanı silinir.
 - `tests/conftest.py`, uygulama yüklenmeden önce `DATABASE_URL` değerini SQLite'a yönlendirir. Bu nedenle yerel `.env` dosyasında gerçek PostgreSQL adresi tanımlı olsa bile testler PostgreSQL'e bağlanmaz ve oradaki kayıtları **değiştirmez**.
@@ -286,8 +346,10 @@ python -m pytest tests -v
 ## 📋 Test Durumu
 
 > ⚠️ **Test Durumu Bilgilendirmesi:**
-> - **Backend otomatik testleri (`tests/`, pytest):** Son tam çalıştırmada **288/288 test başarılı** (0 başarısız, 0 atlanan). Komut: `python -m pytest tests` (proje kök dizininde).
+> - **Backend otomatik testleri (`tests/`, pytest):** Son tam çalıştırmada **934/934 test başarılı** (0 başarısız, 0 atlanan). Komut: `python -m pytest tests` (proje kök dizininde).
 >   - Testler yalnızca **izole in-memory SQLite** veritabanı üzerinde çalışır; her test için ayrı veritabanı ve ayrı geçici yükleme klasörü (`tmp_path`) kullanılır. PostgreSQL'e bağlanılmaz.
+>
+>   **API testleri:**
 >
 >   | Dosya | Test | Kapsam |
 >   | :--- | ---: | :--- |
@@ -298,6 +360,19 @@ python -m pytest tests -v
 >   | `test_documents.py` | 89 | Belge yükleme, listeleme, indirme, değiştirme, durum kuralları, `UPLOAD_DIR` çözümleme |
 >   | `test_arsiv.py` | 27 | `POST /arsiv` ve arşivlenmiş dilekçe kısıtları |
 >   | `test_etiketler.py` | 38 | Durum, karar ve belge türü eşleştirmeleri |
+>
+>   **Parser Agent testleri:**
+>
+>   | Dosya | Test | Kapsam |
+>   | :--- | ---: | :--- |
+>   | `test_parser_transkript.py` | 276 | Transkript ayrıştırma: tablo / metin, sütun eşleme, dönem, not, atlanan satırlar |
+>   | `test_parser_kisisel_veri.py` | 206 | Kişisel verinin çıktıya ve uyarılara sızmaması |
+>   | `test_parser_agno.py` | 95 | AGNO okuma ve belirsizlik durumları |
+>   | `test_parser_sozlesme.py` | 33 | Çıktı sözleşmesi ve doğrulama kuralları |
+>   | `test_parser_ders_paketi.py` | 22 | Ders bilgi paketi ayrıştırma |
+>   | `test_pdf_okuyucu.py` | 14 | PDF metin ve tablo okuma |
+>
+>   Toplam: 288 API + 632 Parser + 14 PDF okuyucu = **934 test**.
 >
 > - **Frontend:** Otomatik frontend testi yoktur.
 > - **Canlı uçtan uca gösterim:** İlk prototip, gerçek PostgreSQL veritabanı, FastAPI backend'i ve React arayüzü birlikte çalışırken [Prototip Senaryosu](#-prototip-senaryosu)'ndaki akışla (dilekçe oluşturma → komisyon değerlendirmesi → arşivleme) gösterilmiştir. Bu gösterim elle yapılmıştır; otomatik bir uçtan uca test değildir.
@@ -318,6 +393,8 @@ python -m pytest tests -v
 6. **Kullanılmayan durum değerleri:** `DurumEnum` içindeki `komisyon_tamamlandi` ve `arsivlendi` değerleri API tarafından kullanılmaz. Arşivleme `durum` alanını değiştirmez; `arsivlendi = true` alanıyla takip edilir.
 7. **Testlerin kapsamı:** Backend testleri SQLite üzerinde çalışır; PostgreSQL'e özgü davranışlar (ör. satır kilitleme `SELECT ... FOR UPDATE`) otomatik testlerle doğrulanmaz. Frontend için otomatik test yoktur.
 8. **`.env.development` git'te izlenir:** `.gitignore` `.env.*` dosyalarını hariç tutsa da Vite için gerekli `.env.development` dosyası repoda bulunur ve yalnızca `VITE_API_BASE_URL` içerir. Bu dosyaya **gizli bilgi (şifre, anahtar) eklenmemelidir**; eklenirse GitHub'a gönderilir.
+9. **Parser Agent API'ye bağlı değil:** Parser bağımsız bir modüldür ve testlerle doğrulanmıştır, ancak henüz bir endpoint veya veritabanı tablosu üzerinden çağrılmaz.
+10. **Belge türleri:** Belge yükleme API'si bugün PDF, JPG ve PNG kabul eder; Parser yalnızca metin içeren PDF okuyabilir. API genişletmesiyle yalnızca PDF kabul edilmesi planlanmaktadır.
 
 ---
 
@@ -332,6 +409,9 @@ Her ekip üyesi kendi branch'inde geliştirmesini tamamladıktan sonra GitHub ü
 
 > PR'lar GitHub'da **"Create a merge commit"** ile birleştirilir (squash/rebase kullanılmaz).
 
+- `main` dalına açılan PR'lar için proje liderinin (code owner) onayı zorunludur (`.github/CODEOWNERS`).
+- Agent aşamasında veritabanı ve API genişletmesi `backend` ve `auth-test` dallarında, Matching Agent `frontend` dalında yürütülür.
+
 ---
 
 ## 📁 Proje Yapısı
@@ -339,6 +419,14 @@ Her ekip üyesi kendi branch'inde geliştirmesini tamamladıktan sonra GitHub ü
 ```
 intibak-sistemi/
 ├── app/
+│   ├── agents/
+│   │   └── parser/
+│   │       ├── __init__.py      # ayristir(): giriş noktası ve merkezi kişisel veri kontrolü
+│   │       ├── sozlesme.py      # Parser çıktı sözleşmesi (v1.1), uyarı kodları
+│   │       ├── transkript.py    # Transkript ayrıştırıcı
+│   │       ├── ders_paketi.py   # Ders bilgi paketi ayrıştırıcı
+│   │       ├── ortak.py         # Normalleştirme, kredi okuma, kişisel veri filtreleri
+│   │       └── pdf_okuyucu.py   # pdfplumber ile metin ve tablo okuma
 │   ├── core/
 │   │   ├── security.py      # Şifre doğrulama, JWT üretimi
 │   │   ├── deps.py          # get_current_user, rol tabanlı bağımlılıklar
@@ -363,7 +451,13 @@ intibak-sistemi/
 │   ├── test_dilekce_olusturma.py # POST /petitions/ hata yönetimi
 │   ├── test_documents.py    # Belge yükleme, listeleme, indirme ve değiştirme
 │   ├── test_ek_bilgi.py     # Ek Bilgi İste akışı
-│   └── test_etiketler.py    # Durum ve karar eşleştirmeleri
+│   ├── test_etiketler.py    # Durum ve karar eşleştirmeleri
+│   ├── pdf_uretici.py       # Testler için sentetik PDF üretici
+│   ├── test_parser_*.py     # Parser testleri (5 dosya)
+│   └── test_pdf_okuyucu.py  # PDF okuyucu testleri
+├── docs/
+│   ├── index.html           # GitHub Pages proje sitesi
+│   └── parser-matching-entegrasyon-sozlesmesi.md
 ├── src/                     # React frontend
 │   ├── components/          # ProtectedRoute, ortak arayüz bileşenleri (ui/)
 │   ├── pages/               # Login, student/, reviewer/ (hoca), admin/ (öğrenci işleri)
@@ -383,5 +477,6 @@ intibak-sistemi/
 
 ## 📄 Proje Durumu
 
-- **Aşama:** 🟢 İlk prototip tamamlandı ve sunuldu (gerçek veritabanı ve API ile uçtan uca senaryo: dilekçe oluşturma → komisyon değerlendirmesi → arşivleme)
-- **Versiyon:** 0.1.0 (İlk prototip)
+- **Aşama:** 🟡 Agent geliştirme (ikinci prototip): Parser Agent tamamlandı; veritabanı ve API genişletmesi sürüyor; Matching ve Policy Agent planlandı
+- **Önceki aşama:** 🟢 İlk prototip tamamlandı ve sunuldu (dilekçe oluşturma → komisyon değerlendirmesi → arşivleme)
+- **Versiyon:** 0.1.0 (bütün agent'lar tamamlanıp `main` dalına alınana kadar değişmez)

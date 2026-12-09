@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Belge sürümü | **v0.4.4**: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6), Parser tablo adları; A2 ve A5 kapandı. **Matching kodu v0.2'de bu sürüme uyarlanacak** (v0.1 kodu v0.4.3'e uyar) |
+| Belge sürümü | **v0.4.5**: Miray'ın Matching veritabanı taslağı v1 ile uyum: belge kümesi koşulu (e), tür başına tek belge (M22), `girdi_ciftleri` anahtar adları, `baslatan_id` boş olabilir. v0.4.4: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6). **Matching kodu v0.2'de M20–M21'e uyarlanacak** |
 | Matching sözleşmesi | `MATCHING_SOZLESME_SURUMU = "1.0"` (öneri; `app/agents/matching/sozlesme.py`) |
 | Dayandığı belgeler | İkinci Prototip Görev Bilgilendirmesi; Parser–Matching Entegrasyon Sözleşmesi v1.1 |
 | Sorumlu | Aslı (Matching Agent) |
@@ -40,6 +40,7 @@ Matching için henüz kod yoktur. Bu belgedeki yapıların hepsi `app/agents/mat
 | M17 | Genel adlı dersler | Adı "seçmeli", "proje", "staj" gibi genel ifadelerden oluşan çiftlerde ad benzerliği yanıltıcıdır. Bu çiftler **belirsiz** olur (`genel_ders_adi`). İfade listesi test setiyle genişletilir. |
 | M20 | **Numaralı ders kontrolü** (9 Aralık, Meryem onayı) | Normalleştirilmiş iki adın ikisi de bir numarayla bitiyor ve numaralar farklıysa (I/II, 1/2) öneri `kabul` olamaz; `belirsiz` olur ve neden olarak `ders_numarasi_farkli` yazılır. Bu bir akademik ret değildir: otomatik kabulü engeller, kararı öğretim elemanına bırakır. Adlardan yalnızca biri numara taşıyorsa (örn. "Görsel Programlama I" → "Görsel Programlama") kontrol uygulanmaz. ΔK ≤ −2 ise öneri her durumda `ret` kalır. |
 | M21 | **Kelime tabanlı ad benzerliği** (9 Aralık, Meryem onayı; A2 kapandı) | Ders adı benzerliği harf düzeyinde değil **kelime düzeyinde** hesaplanır (§3.1). Seçim test setinin ayar bölümüyle yapıldı (§7.4). |
+| M22 | **Tür başına tek belge** (9 Aralık, Miray'ın taslağı, açık nokta A) | Prototipte dilekçe başına her belge türünden (transkript, kaynak ders içeriği, hedef ders içeriği) **tek** belge yüklenir; aynı türden ikinci belge uygunluk kuralında reddedilir. Öğrenci birden fazla dersin içeriğini **tek PDF'te birleştirip** yükler; yükleme ekranı bunu söyler. Matching ve tablolar birden fazla paketi destekler; kural sonra gevşetilebilir. Bilinen kısıt olarak README'ye yazılır. |
 | M18 | Hedef paketin resmîliği | Öğrencinin yüklediği hedef paketin resmî KSÜ içeriği olduğunun doğrulanması **sonraki aşamaya** bırakıldı. Prototipte ayrı bir kontrol yoktur; bilinen kısıt olarak README'ye yazılır. |
 | M19 | **Parser'a dokunulmaz** | Matching Parser çıktısını **yalnızca okur**. `app/agents/parser/` altındaki hiçbir dosya, model, kural veya sürüm Matching geliştirmesi kapsamında değiştirilmez. Matching, Parser alanlarını yeniden ayrıştırmaz, yeniden normalleştirmez, düzeltmez ve Parser'ın yaptığı işi tekrarlayan kendi kuralını yazmaz (bkz. §2.1). Parser'da bir eksik görülürse Matching'de geçici çözüm yazılmaz; Meryem'e bildirilir. |
 
@@ -321,7 +322,7 @@ Hoca ekranında öneri, ilgili `petition_courses` satırının yanında varsayı
 
 ## 6. Veritabanı kayıt yapısı (Miray için) [ÖNERİ]
 
-Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir. Tablo adları, sütun tipleri, model ve migration Miray'ındır. Parser tabloları: `parser_analyses`, `parser_raw_outputs`, `parser_corrections`, `parser_approvals`. Alan adları ve durum değerleri Parser tablolarıyla aynı kuralı izler (`isleniyor`, `_tarihi`). Aşağıdaki "Parser analiz kaydı" `parser_analyses` satırıdır.
+Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir. Tablo adları, sütun tipleri, model ve migration Miray'ındır. Ayrıntılı tasarım: Miray'ın "Matching Veritabanı Genişletmesi – Model Taslağı v1" (önerilen tablolar `matching_runs`, `matching_run_analyses`, `matching_pair_results`; 9 Aralık itibarıyla onay bekliyor). Parser tabloları: `parser_analyses`, `parser_raw_outputs`, `parser_corrections`, `parser_approvals`. Alan adları ve durum değerleri Parser tablolarıyla aynı kuralı izler (`isleniyor`, `_tarihi`). Aşağıdaki "Parser analiz kaydı" `parser_analyses` satırıdır.
 
 ### 6.1 İlkeler
 
@@ -330,15 +331,19 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 - Çalıştırmanın geçerliliği bir sütunda tutulmaz, **hesaplanır**:
 
   ```
-  çalıştırma geçerli  ⇔  bağlı her analiz için:
+  çalıştırma geçerli  ⇔  durum = tamamlandi
+                         ∧ bağlı her analiz için:
                              (a) kaydedilen onaylanan sürüm == analizin güncel düzeltme sürümü
                            ∧ (b) analiz, belgenin güncel sürümündeki en son başarılı analizdir
                                  (Parser tarafındaki uygunluk kuralına göre)
                            ∧ (c) Parser–Matching sözleşmesi K1–K5 sağlanıyor
                          ∧ (d) girdi_ciftleri == dilekçedeki güncel çiftler (aynı kod kuralıyla, §6.5)
+                         ∧ (e) çalıştırmadaki belge kümesi == dilekçedeki gerekli türlerin güncel belge kümesi
   ```
 
-  Kaynak veya hedef pakette düzeltme, yeni belge sürümü, aynı belgeye yeni başarılı analiz ya da dilekçedeki çiftlerde ekleme, silme veya kod değişikliği, eski çalıştırmayı kendiliğinden geçersiz kılar. Geçersiz çalıştırma **silinmez**; geçmiş kayıt olarak kalır, güncel sonuç olarak kullanılmaz. Geçerlilik için sütun eklenmez.
+  Koşul (e), dilekçeye sonradan gerekli türde yeni bir belge eklenmesini yakalar; (b) bunu tek başına yakalamaz. Geçerlilik fonksiyonu geçersizlik nedenlerini kod olarak döndürür (Miray'ın taslağı §4): `durum_tamamlanmadi`, `cift_kumesi_degisti`, `onay_surumu_degisti`, `analiz_guncel_degil`, `onay_gecersiz`, `belge_kumesi_degisti`.
+
+  Kaynak veya hedef pakette düzeltme, yeni belge sürümü, aynı belgeye yeni başarılı analiz, dilekçeye gerekli türde yeni belge eklenmesi ya da dilekçedeki çiftlerde ekleme, silme veya kod değişikliği, eski çalıştırmayı kendiliğinden geçersiz kılar. Geçersiz çalıştırma **silinmez**; geçmiş kayıt olarak kalır, güncel sonuç olarak kullanılmaz. Geçerlilik için sütun eklenmez.
 - Öğretim elemanının nihai kararı bu tablolarda tutulmaz; `petition_courses.karar` ve mevcut değerlendirme akışında kalır.
 
 ### 6.2 Matching çalıştırması (dilekçe başına, her çalıştırmada bir kayıt)
@@ -355,7 +360,7 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 | `icerik_yontemi` | | Embedding modeli; içerik hiç hesaplanmadıysa null |
 | `ayarlar` | ✔ | `MatchingAyarlari` (JSON) |
 | `cikti` | `tamamlandi` ise ✔ | `MatchingCiktisi`nin tamamı (JSON); değiştirilmez |
-| `baslatan_kullanici_id` | ✔ | `users.id`, rol `hoca` |
+| `baslatan_id` | | `users.id`, rol `hoca` (serviste kontrol). Oluşturulurken dolu; kullanıcı silinirse `NULL` olur (ON DELETE SET NULL, Parser tablolarıyla aynı). |
 | `girdi_ciftleri` | ✔ | Çalıştırmanın değerlendirdiği çiftlerin değişmez kopyası (JSON, §6.5) |
 | `olusturma_tarihi` | ✔ | |
 | `baslangic_tarihi`, `bitis_tarihi` | | Çalışma başlayınca / bitince dolar |
@@ -401,7 +406,7 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 `girdi_ciftleri`, çalıştırma başlatılırken dilekçedeki çiftlerin kopyasıdır ve sonradan değiştirilmez:
 
 ```text
-[{ "petition_course_id": int, "kaynak_kodu": str | null, "hedef_kodu": str | null }, ...]
+[{ "petition_course_id": int, "kaynak_ders_kodu": str | null, "hedef_ders_kodu": str | null }, ...]   # petition_course_id sırasıyla
 ```
 
 Kod kuralı (geçerlilik koşulu (d) ile karşılaştırmada da aynısı uygulanır):

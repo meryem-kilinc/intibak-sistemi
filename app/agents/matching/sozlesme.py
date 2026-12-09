@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.agents.parser.sozlesme import AyrismaDurumu, Kanit, UyariKodu
 
 MATCHING_SOZLESME_SURUMU = "1.0"
-MATCHING_SURUMU = "matching-0.1.0"
+MATCHING_SURUMU = "matching-0.2.0"
 GIRDI_SURUMU = "1.0"
 # Matching'in kabul ettiği Parser sözleşme sürümü (G3)
 DESTEKLENEN_PARSER_SOZLESME_SURUMU = "1.1"
@@ -71,6 +71,7 @@ class BelirsizlikKodu(str, Enum):
     """Tanım sırası çıktıdaki `belirsizlik_nedenleri` sırasını belirler (determinizm)."""
     kaynak_kredi_yok = "kaynak_kredi_yok"
     genel_ders_adi = "genel_ders_adi"
+    ders_numarasi_farkli = "ders_numarasi_farkli"  # M20
     esik_alti_karar_bekliyor = "esik_alti_karar_bekliyor"
     esige_yakin = "esige_yakin"
     ad_icerik_celiskisi = "ad_icerik_celiskisi"

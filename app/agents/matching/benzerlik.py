@@ -6,6 +6,9 @@ Benzerlik yöntemleri (sözleşme §3; talimat §6.3).
     - IcerikBenzerligiYontemi: açıklama, haftalık konular ve öğrenme çıktılarının benzerliği (0–1).
       Bilgi amaçlıdır; hiçbir kabul/ret eşiğine girmez (M7, M8).
 
+Ad için varsayılan yöntem `KelimeJaccardYontemi`dir (M21, `kelime-jaccard-0.1`); v0.1'in harf düzeyindeki
+`MetinDifflibYontemi` karşılaştırma için korunur.
+
 Bu sürümde gerçek embedding yoktur. İçerik için yalnızca `SabitIcerikYontemi` (testler) ve `IcerikYok`
 bulunur.
 
@@ -15,7 +18,7 @@ Ad normalleştirmesi yalnızca karşılaştırma içindir: yeni bir metin üreti
 import difflib
 import re
 import unicodedata
-from typing import Dict, List, Optional, Protocol, Union, runtime_checkable
+from typing import Dict, List, Optional, Protocol, Tuple, Union, runtime_checkable
 
 IcerikDegeri = Union[str, List[str]]
 
@@ -63,8 +66,44 @@ def _ad_normallestir(metin: Optional[str]) -> str:
     return " ".join(kelimeler)
 
 
+def _ad_parcalari(metin: Optional[str]) -> Tuple[List[str], Optional[int]]:
+    """Normalleştirilmiş adı (sondaki sayı hariç kelimeler, sondaki sayı) olarak ayırır.
+
+    Sondaki sayıyı bulan tek yerdir; kelime benzerliği (M21), numaralı ders kontrolü (M20) ve genel ad
+    kontrolü (M17) bunu kullanır. Sayı tam sayı olarak döner ("01" ve "1" aynıdır). Roma rakamları
+    `_ad_normallestir` içinde yalnızca I–IV için sayıya çevrilir.
+    """
+    kelimeler = _ad_normallestir(metin).split()
+    if kelimeler and kelimeler[-1].isdigit():
+        numara = int("".join(str(unicodedata.digit(karakter)) for karakter in kelimeler[-1]))
+        return kelimeler[:-1], numara
+    return kelimeler, None
+
+
+# M21 dolgu kelimeleri; adlarla aynı normalleştirmeden geçirilerek karşılaştırılır
+DOLGU_KELIMELERI = ("ve", "ile", "için", "seç", "seçmeli")
+_DOLGU_NORMAL = frozenset(_ad_normallestir(kelime) for kelime in DOLGU_KELIMELERI)
+
+
+class KelimeJaccardYontemi:
+    """Varsayılan ad benzerliği (M21): kelime kümeleri üzerinden Jaccard, |A ∩ B| / |A ∪ B|.
+
+    Ad normalleştirilir, sondaki sayı ayrılır (benzerliğe girmez; M20 için kullanılır), dolgu kelimeleri
+    atılır. Kökleştirme yoktur: "programlama" ile "programlamaya" farklı kelimedir. İki küme de boşsa 0.0.
+    """
+    ad = "kelime-jaccard-0.1"
+
+    def hesapla(self, kaynak_adi: str, hedef_adi: str) -> float:
+        a = set(_ad_parcalari(kaynak_adi)[0]) - _DOLGU_NORMAL
+        b = set(_ad_parcalari(hedef_adi)[0]) - _DOLGU_NORMAL
+        if not a and not b:
+            return 0.0
+        return len(a & b) / len(a | b)
+
+
 class MetinDifflibYontemi:
-    """Varsayılan ad benzerliği: normalleştirilmiş adlar eşitse 1.0, değilse SequenceMatcher oranı.
+    """v0.1 ad benzerliği (karşılaştırma için korunur): normalleştirilmiş adlar eşitse 1.0, değilse
+    SequenceMatcher oranı.
 
     Alt küme mantığı (token_set_ratio vb.) kullanılmaz: "Programlama" ile "Nesne Yönelimli Programlama"
     1,00 almaz (T27).

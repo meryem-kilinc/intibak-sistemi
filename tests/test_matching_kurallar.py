@@ -10,20 +10,23 @@ from app.agents.matching.benzerlik import (
     AdBenzerligiYontemi,
     IcerikBenzerligiYontemi,
     IcerikYok,
+    KelimeJaccardYontemi,
     MetinDifflibYontemi,
     SabitIcerikYontemi,
     _ad_normallestir,
+    _ad_parcalari,
 )
 from app.agents.matching.kurallar import (
     AD_ESIGI_DK_EKSI_BIR,
     AD_ESIGI_DK_SIFIR_VE_ARTI,
     _delta_k,
+    _farkli_ders_numaralari,
     _genel_ad_mi,
     _gerekce,
     _kurali_uygula,
     _yuvarla,
 )
-from app.agents.matching.sozlesme import VARSAYILAN_GENEL_AD_IFADELERI
+from app.agents.matching.sozlesme import VARSAYILAN_GENEL_AD_IFADELERI, BelirsizlikKodu
 
 GENEL = VARSAYILAN_GENEL_AD_IFADELERI
 
@@ -71,7 +74,7 @@ def test_ret_kurali(kaynak, hedef, ad, beklenen_dk):
     assert sonuc.oneri == "ret"
     assert sonuc.uygulanan_kural == "dk_eksi_iki_ve_alti"
     assert sonuc.belirsizlik_nedenleri == ()
-    assert "en az 2 düşük" in gerekce and "ad benzerliği" not in gerekce
+    assert "en az 2 düşük" in gerekce and "Ders adı benzerliği bu kuralda kullanılmaz" in gerekce
 
 
 # ── 8.2 Eşik sınırları ─────────────────────────────────────────────────────────
@@ -248,7 +251,8 @@ def test_gerekce_esik_alti_ornegi():
 
 
 def test_gerekce_ret_ve_arti_kredi():
-    assert _degerlendir(2, 4, 0.9)[2] == "Kredi farkı −2; kaynak kredisi hedef kredisinden en az 2 düşük."
+    assert _degerlendir(2, 4, 0.9)[2] == ("Kredi farkı −2; kaynak kredisi hedef kredisinden en az 2 düşük. "
+                                          "Ders adı benzerliği bu kuralda kullanılmaz.")
     assert _degerlendir(5, 4, 0.9)[2].startswith("Kredi farkı +1; ders adı benzerliği 0,9000 > 0,50.")
 
 
@@ -272,3 +276,155 @@ def test_sabit_icerik_yontemi():
     assert yontem.hesapla("aciklama", "a", "b") == 0.5
     assert yontem.hesapla("konular", ["a"], ["b"]) == 0.9
     assert IcerikYok().hesapla("aciklama", "a", "b") is None
+
+
+# ── v0.2: kelime tabanlı ad benzerliği (M21) ve numaralı ders kontrolü (M20) ───
+
+JACCARD = KelimeJaccardYontemi()
+
+
+def _adlarla(kaynak_adi, hedef_adi, kaynak_kredi=4, hedef_kredi=4, yontem=JACCARD):
+    """Gerçek ad yöntemi + M17 + M20 ile kural katmanını çalıştırır (ajanın sırasıyla)."""
+    dk = _delta_k(kaynak_kredi, hedef_kredi)
+    ad = None if dk is not None and dk <= -2 else _yuvarla(yontem.hesapla(kaynak_adi, hedef_adi))
+    numaralar = _farkli_ders_numaralari(kaynak_adi, hedef_adi)
+    genel = _genel_ad_mi(kaynak_adi, GENEL) or _genel_ad_mi(hedef_adi, GENEL)
+    sonuc = _kurali_uygula(dk, ad, None, genel, ders_numarasi_farkli=numaralar is not None)
+    return ad, sonuc, _gerekce(kaynak_kredi, hedef_kredi, dk, ad, None, sonuc, numaralar)
+
+
+def test_yeni_yontem_arayuze_uyar():
+    assert isinstance(JACCARD, AdBenzerligiYontemi)
+    assert KelimeJaccardYontemi.ad == "kelime-jaccard-0.1"
+
+
+def test_T58_numaralar_farkli_belirsiz():
+    ad, sonuc, gerekce = _adlarla("Matematik I", "Matematik II")
+    assert ad == 1.0
+    assert sonuc.oneri == "belirsiz"
+    assert sonuc.uygulanan_kural == "dk_sifir_veya_arti"
+    assert sonuc.belirsizlik_nedenleri == ("ders_numarasi_farkli",)
+    assert gerekce == ("Kredi farkı 0; ders adı benzerliği 1,0000 > 0,50. "
+                       "Ders numaraları farklı (1 / 2); otomatik kabul önerilmez.")
+
+
+def test_T59_yalnizca_biri_numarali_m20_uygulanmaz():
+    ad, sonuc, _ = _adlarla("Görsel Programlama I", "Görsel Programlama", 5, 4)
+    assert ad == 1.0
+    assert sonuc.oneri == "kabul" and sonuc.belirsizlik_nedenleri == ()
+
+
+def test_T60_dk_eksi_iki_numara_farkli_yine_ret():
+    ad, sonuc, gerekce = _adlarla("Fizik I", "Fizik II", 2, 4)
+    assert ad is None
+    assert sonuc.oneri == "ret" and sonuc.uygulanan_kural == "dk_eksi_iki_ve_alti"
+    assert sonuc.belirsizlik_nedenleri == ()
+    assert "Ders adı benzerliği bu kuralda kullanılmaz." in gerekce
+
+
+def test_T61_ortak_kelimeler_yarim_kabul_degil():
+    ad, sonuc, _ = _adlarla("Sistem Analizi ve Tasarımı", "Algoritma Analizi ve Tasarımı", 5, 4)
+    assert ad == 0.5
+    assert sonuc.oneri != "kabul"
+
+
+def test_T62_dolgu_kelimesi_atilir():
+    ad, sonuc, _ = _adlarla("Veri Yapıları ve Algoritma", "Veri Yapıları", 6, 4)
+    assert ad == 0.6667
+    assert sonuc.oneri == "kabul"
+
+
+def test_T63_ekler_koklestirilmez():
+    ad, _, _ = _adlarla("Bilgisayar Programlama I", "Bilgisayar Programlamaya Giriş")
+    assert ad == 0.25
+
+
+@pytest.mark.parametrize("kaynak, hedef, beklenen", [
+    ("Programlama I", "PROGRAMLAMA 1", 1.0),
+    ("İşletim Sistemleri", "işletim sistemleri", 1.0),
+    ("Programlama", "Nesne Yönelimli Programlama", 1 / 3),
+], ids=["T25_jaccard", "T26_jaccard", "T27_jaccard_ucte_bir"])
+def test_T25_T27_yeni_yontemle(kaynak, hedef, beklenen):
+    assert JACCARD.hesapla(kaynak, hedef) == pytest.approx(beklenen)
+
+
+def test_T28_yeni_yontemle_genel_ad_belirsiz():
+    _, sonuc, _ = _adlarla("Seçmeli Ders I", "Mesleki Seçmeli I")
+    assert sonuc.oneri == "belirsiz"
+    assert "genel_ders_adi" in sonuc.belirsizlik_nedenleri
+
+
+def test_T29_yeni_yontemle_bitirme_projesi_kabul():
+    ad, sonuc, _ = _adlarla("Bitirme Projesi", "Bitirme Projesi")
+    assert ad == 1.0 and sonuc.oneri == "kabul"
+
+
+def test_yalnizca_noktalama_olan_adlar_sifir():
+    assert JACCARD.hesapla("-", ".") == 0.0
+
+
+def test_dolgu_kelimeleri_normallestirilmis_hâlleriyle_atilir():
+    assert JACCARD.hesapla("Mühendisler İÇİN Matematik", "Mühendisler Matematik") == 1.0
+    assert JACCARD.hesapla("Ölçme ile Değerlendirme", "Ölçme Değerlendirme") == 1.0
+    assert JACCARD.hesapla("Seç Fizik", "Fizik") == 1.0
+    # Yalnızca dolgu kelimesinden oluşan adlar: iki küme de boş
+    assert JACCARD.hesapla("Seçmeli", "Seçmeli") == 0.0
+
+
+def test_jaccard_sondaki_sayi_benzerlige_girmez_ve_kume_kullanir():
+    assert JACCARD.hesapla("Fizik 1", "Fizik 2") == 1.0
+    assert JACCARD.hesapla("Veri Veri Yapıları", "Veri Yapıları") == 1.0
+
+
+def test_m20_difflib_yontemiyle_de_calisir():
+    ad, sonuc, _ = _adlarla("Matematik I", "Matematik II", yontem=MetinDifflibYontemi())
+    assert ad < 1.0
+    assert sonuc.oneri == "belirsiz"
+    assert sonuc.belirsizlik_nedenleri == ("ders_numarasi_farkli",)
+
+
+@pytest.mark.parametrize("kaynak, hedef, beklenen", [
+    ("Fizik 01", "Fizik 1", None),
+    ("Fizik 01", "FİZİK II", (1, 2)),
+    ("Fizik-3", "Fizik IV", (3, 4)),
+    ("Fizik", "Fizik", None),
+    ("Fizik I", "Fizik", None),
+    (None, "Fizik II", None),
+], ids=["sifirli_ayni", "sifirli_farkli", "tire_ve_roma", "numarasiz", "tek_taraf", "null_ad"])
+def test_ders_numaralari_sayi_olarak_karsilastirilir(kaynak, hedef, beklenen):
+    assert _farkli_ders_numaralari(kaynak, hedef) == beklenen
+
+
+def test_roma_rakami_siniri_I_IV():
+    # V ve üstü sayıya çevrilmez; M20 uygulanmaz (sınır sonraki bir karar)
+    assert _ad_parcalari("Matematik V") == (["matematik", "v"], None)
+    assert _farkli_ders_numaralari("Matematik V", "Matematik VI") is None
+
+
+def test_ad_parcalari():
+    assert _ad_parcalari("Fizik II") == (["fizik"], 2)
+    assert _ad_parcalari("Fizik") == (["fizik"], None)
+    assert _ad_parcalari(None) == ([], None)
+
+
+def test_kredi_yokken_ders_numarasi_farkli_eklenir():
+    ad, sonuc, gerekce = _adlarla("Fizik I", "Fizik II", None, 4)
+    assert sonuc.oneri == "belirsiz" and sonuc.uygulanan_kural == "kredi_hesaplanamadi"
+    assert sonuc.belirsizlik_nedenleri == ("kaynak_kredi_yok", "ders_numarasi_farkli")
+    assert gerekce == ("Kredi hesaplanamadı: kaynak dersin yerel kredisi yok. Ders adı benzerliği 1,0000. "
+                       "Ders numaraları farklı (1 / 2); otomatik kabul önerilmez.")
+
+
+def test_belirsizlik_kodlari_sozlesme_5_sirasinda():
+    assert [k.value for k in BelirsizlikKodu] == [
+        "kaynak_kredi_yok", "genel_ders_adi", "ders_numarasi_farkli",
+        "esik_alti_karar_bekliyor", "esige_yakin", "ad_icerik_celiskisi"]
+    sonuc = _kurali_uygula(0, 0.50, None, True, 0.02, None, ders_numarasi_farkli=True)
+    assert sonuc.belirsizlik_nedenleri == (
+        "genel_ders_adi", "ders_numarasi_farkli", "esik_alti_karar_bekliyor", "esige_yakin")
+
+
+def test_genel_ad_ve_numara_birlikte():
+    _, sonuc, gerekce = _adlarla("Seçmeli Ders I", "Seçmeli Ders II")
+    assert sonuc.belirsizlik_nedenleri == ("genel_ders_adi", "ders_numarasi_farkli")
+    assert gerekce.index("Ders adı genel") < gerekce.index("Ders numaraları farklı")

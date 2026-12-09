@@ -16,7 +16,7 @@ Kredi kuralı (M2, M7), ΔK = kaynak yerel kredisi − hedef yerel kredisi:
 from dataclasses import dataclass
 from typing import Iterable, Optional, Tuple
 
-from app.agents.matching.benzerlik import _ad_normallestir
+from app.agents.matching.benzerlik import _ad_parcalari
 from app.agents.matching.sozlesme import BelirsizlikKodu, KuralKodu, MatchingUyariKodu, Oneri
 
 # Kural tablosu ekip kararıdır; ayarlanabilir değildir.
@@ -65,11 +65,8 @@ def _esik_gecildi(kural: KuralKodu, ad_benzerligi: float) -> bool:
 
 
 def _genel_ad_koku(metin: Optional[str]) -> str:
-    """§6.3 normalleştirmesi + sondaki sayı sözcüğü atılır."""
-    kelimeler = _ad_normallestir(metin).split()
-    if kelimeler and kelimeler[-1].isdigit():
-        kelimeler = kelimeler[:-1]
-    return " ".join(kelimeler)
+    """Ad normalleştirmesi + sondaki sayı atılır (ortak yardımcı `_ad_parcalari`)."""
+    return " ".join(_ad_parcalari(metin)[0])
 
 
 def _genel_ad_mi(ders_adi: Optional[str], ifadeler: Iterable[str]) -> bool:
@@ -81,6 +78,19 @@ def _genel_ad_mi(ders_adi: Optional[str], ifadeler: Iterable[str]) -> bool:
     if not kok:
         return False
     return kok in {k for k in (_genel_ad_koku(i) for i in ifadeler) if k}
+
+
+def _farkli_ders_numaralari(kaynak_adi: Optional[str], hedef_adi: Optional[str]) -> Optional[Tuple[int, int]]:
+    """M20: iki ad da numarayla bitiyor ve numaralar farklıysa (kaynak, hedef) numaraları; değilse None.
+
+    Yalnızca biri numaralıysa kontrol uygulanmaz ("Görsel Programlama I" / "Görsel Programlama"). Ad
+    benzerliği yönteminden bağımsızdır. Numaralar sayı olarak karşılaştırılır ("01" = "1").
+    """
+    kaynak_numarasi = _ad_parcalari(kaynak_adi)[1]
+    hedef_numarasi = _ad_parcalari(hedef_adi)[1]
+    if kaynak_numarasi is None or hedef_numarasi is None or kaynak_numarasi == hedef_numarasi:
+        return None
+    return kaynak_numarasi, hedef_numarasi
 
 
 @dataclass(frozen=True)
@@ -103,8 +113,12 @@ def _kurali_uygula(
     genel_ad: bool,
     esik_yakinlik_toleransi: Optional[float] = None,
     icerik_celiski_esigi: Optional[float] = None,
+    ders_numarasi_farkli: bool = False,
 ) -> _KuralSonucu:
     """Kredi kuralı + belirsizlik kontrolleri. Skorlar önceden `_yuvarla` ile yuvarlanmış olmalıdır.
+
+    `ders_numarasi_farkli` (M20) ve `genel_ad` (M17) kredi hesaplanamasa da belirsizlik nedenidir; ΔK ≤ −2
+    ise öneri her durumda ret kalır.
 
     `icerik_benzerligi` hiçbir eşiğe girmez; yalnızca `icerik_celiski_esigi` açıksa ad–içerik çelişkisinde
     (ad eşiği geçildi, içerik eşiğin altında) belirsizlik ve `icerik_uyumsuzlugu` uyarısı üretir.
@@ -132,6 +146,8 @@ def _kurali_uygula(
             uyarilar.add(MatchingUyariKodu.icerik_uyumsuzlugu)
     if genel_ad:
         nedenler.add(BelirsizlikKodu.genel_ders_adi)
+    if ders_numarasi_farkli:
+        nedenler.add(BelirsizlikKodu.ders_numarasi_farkli)
 
     oneri = Oneri.belirsiz if nedenler else Oneri.kabul
     return _KuralSonucu(oneri, kural, _sirala(nedenler, BelirsizlikKodu), _sirala(uyarilar, MatchingUyariKodu))
@@ -171,8 +187,11 @@ def _gerekce(
     ad_benzerligi: Optional[float],
     icerik_benzerligi: Optional[float],
     sonuc: _KuralSonucu,
+    ders_numaralari: Optional[Tuple[int, int]] = None,
 ) -> str:
     """Uygulanan kural ve değerlerden şablonla Türkçe gerekçe üretir (talimat §6.7).
+
+    `ders_numaralari`, M20 nedeni varsa (kaynak, hedef) numaralarıdır; gerekçede "(1 / 2)" biçiminde yazılır.
 
     Yalnızca sayı ve sabit metin içerir; kişisel veri, dosya yolu ve ham PDF metni yazılmaz.
     """
@@ -188,7 +207,8 @@ def _gerekce(
         if ad_benzerligi is not None:
             cumleler.append(f"Ders adı benzerliği {_sayi(ad_benzerligi)}.")
     elif kural == KuralKodu.dk_eksi_iki_ve_alti:
-        cumleler = [f"Kredi farkı {_delta_metni(delta_k)}; kaynak kredisi hedef kredisinden en az 2 düşük."]
+        cumleler = [f"Kredi farkı {_delta_metni(delta_k)}; kaynak kredisi hedef kredisinden en az 2 düşük.",
+                    "Ders adı benzerliği bu kuralda kullanılmaz."]  # U15
     else:
         esik = _ad_esigi(kural)
         gecti = _esik_gecildi(kural, ad_benzerligi)
@@ -201,5 +221,12 @@ def _gerekce(
 
     if icerik_benzerligi is not None:
         cumleler.append(f"İçerik benzerliği {_sayi(icerik_benzerligi)} (bilgi amaçlı).")
-    cumleler.extend(_NEDEN_CUMLELERI[n] for n in sonuc.belirsizlik_nedenleri if n in _NEDEN_CUMLELERI)
+    for neden in sonuc.belirsizlik_nedenleri:
+        if neden == BelirsizlikKodu.ders_numarasi_farkli:
+            if ders_numaralari is None:
+                raise ValueError("ders_numarasi_farkli nedeni için ders numaraları gereklidir.")
+            cumleler.append(f"Ders numaraları farklı ({ders_numaralari[0]} / {ders_numaralari[1]}); "
+                            "otomatik kabul önerilmez.")
+        elif neden in _NEDEN_CUMLELERI:
+            cumleler.append(_NEDEN_CUMLELERI[neden])
     return " ".join(cumleler)

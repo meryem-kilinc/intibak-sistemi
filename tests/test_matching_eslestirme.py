@@ -272,7 +272,7 @@ def test_T57_ayni_girdi_ayni_cikti():
 def test_cikti_ust_bilgileri():
     girdi = olustur(kaynak_paket=paket([p_ders(kod="BLM101")]))
     cikti = calistir(girdi, icerik=0.7)
-    assert cikti.sozlesme_surumu == "1.0" and cikti.matching_surumu == "matching-0.1.0"
+    assert cikti.sozlesme_surumu == "1.0" and cikti.matching_surumu == "matching-0.2.0"
     assert cikti.ad_yontemi == "sahte-ad" and cikti.icerik_yontemi == "sabit-icerik-test"
     assert cikti.petition_id == 1
     assert [b.analiz_id for b in cikti.belgeler] == [TRANSKRIPT_ID, HEDEF_PAKET_ID, KAYNAK_PAKET_ID]
@@ -300,8 +300,18 @@ def test_varsayilan_yontemler_ve_genel_ad():
     hedef = paket([p_ders(ad="Mesleki Seçmeli I")])
     cikti = eslestir(olustur(tr=tr, hedef=hedef))
     sonuc = cikti.sonuclar[0]
-    assert cikti.ad_yontemi == "metin-difflib-0.1" and cikti.icerik_yontemi is None
+    assert cikti.ad_yontemi == "kelime-jaccard-0.1" and cikti.icerik_yontemi is None
     assert sonuc.oneri == "belirsiz" and "genel_ders_adi" in sonuc.belirsizlik_nedenleri
+
+
+def test_T58_uctan_uca_varsayilan_yontemle_numarali_ders():
+    tr = transkript([t_ders(ad="Matematik I")])
+    hedef = paket([p_ders(ad="Matematik II")])
+    sonuc = eslestir(olustur(tr=tr, hedef=hedef)).sonuclar[0]
+    assert sonuc.ad_benzerligi == 1.0
+    assert sonuc.oneri == "belirsiz" and sonuc.uygulanan_kural == "dk_sifir_veya_arti"
+    assert sonuc.belirsizlik_nedenleri == ["ders_numarasi_farkli"]
+    assert "Ders numaraları farklı (1 / 2); otomatik kabul önerilmez." in sonuc.gerekce
 
 
 def test_T18_uctan_uca_ad_icerik_celiskisi():

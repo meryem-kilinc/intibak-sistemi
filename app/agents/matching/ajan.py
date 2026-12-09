@@ -12,10 +12,17 @@ from app.agents.matching.benzerlik import (
     AdBenzerligiYontemi,
     IcerikBenzerligiYontemi,
     IcerikYok,
-    MetinDifflibYontemi,
+    KelimeJaccardYontemi,
 )
 from app.agents.matching.eslestirme import _ciftleri_esle, _Eslesme
-from app.agents.matching.kurallar import _delta_k, _genel_ad_mi, _gerekce, _kurali_uygula, _yuvarla
+from app.agents.matching.kurallar import (
+    _delta_k,
+    _farkli_ders_numaralari,
+    _genel_ad_mi,
+    _gerekce,
+    _kurali_uygula,
+    _yuvarla,
+)
 from app.agents.matching.sozlesme import (
     MATCHING_SURUMU,
     CiftSonucu,
@@ -97,8 +104,12 @@ def _cifti_degerlendir(
     genel_ad = (_genel_ad_mi(kaynak.ders_adi, ayarlar.genel_ad_ifadeleri)
                 or _genel_ad_mi(hedef.ders_adi, ayarlar.genel_ad_ifadeleri))
 
+    # M20: ad yönteminden bağımsız numaralı ders kontrolü
+    ders_numaralari = _farkli_ders_numaralari(kaynak.ders_adi, hedef.ders_adi)
+
     sonuc = _kurali_uygula(delta_k, ad_benzerligi, icerik_benzerligi, genel_ad,
-                           ayarlar.esik_yakinlik_toleransi, ayarlar.icerik_celiski_esigi)
+                           ayarlar.esik_yakinlik_toleransi, ayarlar.icerik_celiski_esigi,
+                           ders_numarasi_farkli=ders_numaralari is not None)
 
     uyarilar = set(sonuc.uyarilar)
     if _icerik_yok(kaynak):
@@ -118,7 +129,8 @@ def _cifti_degerlendir(
         oneri=sonuc.oneri,
         uygulanan_kural=sonuc.uygulanan_kural,
         belirsizlik_nedenleri=list(sonuc.belirsizlik_nedenleri),
-        gerekce=_gerekce(kaynak.yerel_kredi, hedef.yerel_kredi, delta_k, ad_benzerligi, icerik_benzerligi, sonuc),
+        gerekce=_gerekce(kaynak.yerel_kredi, hedef.yerel_kredi, delta_k, ad_benzerligi, icerik_benzerligi, sonuc,
+                         ders_numaralari),
         uyarilar=[kod for kod in MatchingUyariKodu if kod in uyarilar],
         **ortak,
     )
@@ -134,11 +146,11 @@ def eslestir(
 
     Args:
         girdi: `girdi_olustur` ile kurulmuş, kontrolleri geçmiş girdi.
-        ad_yontemi: Ders adı benzerliği yöntemi; varsayılan `metin-difflib-0.1`.
+        ad_yontemi: Ders adı benzerliği yöntemi; varsayılan `kelime-jaccard-0.1` (M21).
         icerik_yontemi: İçerik benzerliği yöntemi; varsayılan `IcerikYok` (içerik hesaplanmaz).
         ayarlar: Belirsizlik ayarları; varsayılan `MatchingAyarlari()` (toleranslar kapalı).
     """
-    ad_yontemi = ad_yontemi if ad_yontemi is not None else MetinDifflibYontemi()
+    ad_yontemi = ad_yontemi if ad_yontemi is not None else KelimeJaccardYontemi()
     icerik_yontemi = icerik_yontemi if icerik_yontemi is not None else IcerikYok()
     ayarlar = ayarlar.model_copy(deep=True) if ayarlar is not None else MatchingAyarlari()
 

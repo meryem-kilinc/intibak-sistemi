@@ -41,7 +41,7 @@ def _sonuc(**alanlar):
 
 
 def test_surumler():
-    assert MATCHING_SOZLESME_SURUMU == "1.0" and MATCHING_SURUMU == "matching-0.1.0"
+    assert MATCHING_SOZLESME_SURUMU == "1.0" and MATCHING_SURUMU == "matching-0.2.0"
 
 
 def test_not_alani_json_da_not_adiyla():

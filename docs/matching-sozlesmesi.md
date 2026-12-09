@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Belge sürümü | **v0.4.3**: Matching v0.1 koduyla uyumlu hâle getirildi; uygulama kararları U1–U18 eklendi (§10) |
+| Belge sürümü | **v0.4.4**: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6), Parser tablo adları; A2 ve A5 kapandı. **Matching kodu v0.2'de bu sürüme uyarlanacak** (v0.1 kodu v0.4.3'e uyar) |
 | Matching sözleşmesi | `MATCHING_SOZLESME_SURUMU = "1.0"` (öneri; `app/agents/matching/sozlesme.py`) |
 | Dayandığı belgeler | İkinci Prototip Görev Bilgilendirmesi; Parser–Matching Entegrasyon Sözleşmesi v1.1 |
 | Sorumlu | Aslı (Matching Agent) |
@@ -38,6 +38,8 @@ Matching için henüz kod yoktur. Bu belgedeki yapıların hepsi `app/agents/mat
 | M15 | Çiftin Parser dersleriyle eşlenmesi | Dilekçedeki kaynak ders kodu onaylı transkriptte (ve varsa kaynak ders paketinde), hedef ders kodu onaylı hedef pakette **normalleştirilmiş ders koduyla** aranır. Bulunamazsa çift değerlendirilmez; `kaynak_transkriptte_yok` veya `hedef_pakette_yok` nedeniyle **manuel incelemeye** gider. Ada göre arama yapılmaz. |
 | M16 | Dilekçede olmayan dersler | Transkriptte olup dilekçede yer almayan derslere **dokunulmaz**; Matching çıktısında yer almazlar. |
 | M17 | Genel adlı dersler | Adı "seçmeli", "proje", "staj" gibi genel ifadelerden oluşan çiftlerde ad benzerliği yanıltıcıdır. Bu çiftler **belirsiz** olur (`genel_ders_adi`). İfade listesi test setiyle genişletilir. |
+| M20 | **Numaralı ders kontrolü** (9 Aralık, Meryem onayı) | Normalleştirilmiş iki adın ikisi de bir numarayla bitiyor ve numaralar farklıysa (I/II, 1/2) öneri `kabul` olamaz; `belirsiz` olur ve neden olarak `ders_numarasi_farkli` yazılır. Bu bir akademik ret değildir: otomatik kabulü engeller, kararı öğretim elemanına bırakır. Adlardan yalnızca biri numara taşıyorsa (örn. "Görsel Programlama I" → "Görsel Programlama") kontrol uygulanmaz. ΔK ≤ −2 ise öneri her durumda `ret` kalır. |
+| M21 | **Kelime tabanlı ad benzerliği** (9 Aralık, Meryem onayı; A2 kapandı) | Ders adı benzerliği harf düzeyinde değil **kelime düzeyinde** hesaplanır (§3.1). Seçim test setinin ayar bölümüyle yapıldı (§7.4). |
 | M18 | Hedef paketin resmîliği | Öğrencinin yüklediği hedef paketin resmî KSÜ içeriği olduğunun doğrulanması **sonraki aşamaya** bırakıldı. Prototipte ayrı bir kontrol yoktur; bilinen kısıt olarak README'ye yazılır. |
 | M19 | **Parser'a dokunulmaz** | Matching Parser çıktısını **yalnızca okur**. `app/agents/parser/` altındaki hiçbir dosya, model, kural veya sürüm Matching geliştirmesi kapsamında değiştirilmez. Matching, Parser alanlarını yeniden ayrıştırmaz, yeniden normalleştirmez, düzeltmez ve Parser'ın yaptığı işi tekrarlayan kendi kuralını yazmaz (bkz. §2.1). Parser'da bir eksik görülürse Matching'de geçici çözüm yazılmaz; Meryem'e bildirilir. |
 
@@ -208,7 +210,13 @@ Kredi eksikliği çifti manuel incelemeye göndermez; çift değerlendirilir ve 
 - Karşılaştırmadan önce normalleştirme: Türkçe büyük/küçük harf dönüşümü (İ/i, I/ı), noktalama ve fazla boşluk temizliği, sayı yazımlarının eşitlenmesi ("Programlama I" = "Programlama 1" = "Programlama-1").
 - Yöntem değiştirilebilir bir arayüzün arkasında durur; seçilen yöntemin adı çıktıda `ad_yontemi` alanında yazılır.
 - **Dikkat:** Alt küme karşılaştırması yapan yöntemler (örn. `token_set_ratio`) "Programlama" ile "Nesne Yönelimli Programlama" için 1,00 verir. Bu tür yöntemler tek başına kullanılmamalıdır.
-- Kesin yöntem test setiyle seçilir (A2).
+- **Yöntem (M21): `kelime-jaccard-0.1`**
+  1. Ad, yukarıdaki normalleştirmeden geçirilir.
+  2. Sondaki sayı ayrılır (M20 numara kontrolü için saklanır) ve benzerlik hesabına girmez.
+  3. Dolgu kelimeleri atılır: `ve`, `ile`, `için`, `seç`, `seçmeli`.
+  4. Kalan kelimelerin kümeleri üzerinden Jaccard: `|A ∩ B| / |A ∪ B|`. İki küme de boşsa 0.
+  5. Ekler kökleştirilmez: "programlama" ile "programlamaya" farklı kelimedir. Kökleştirme ileride test setiyle değerlendirilebilir.
+- Örnekler: "Sistem Analizi ve Tasarımı" / "Algoritma Analizi ve Tasarımı" → 2/4 = 0,50; "Veri Yapıları ve Algoritma" / "Veri Yapıları" → 2/3 = 0,67; "Matematik I" / "Matematik II" → 1,00 ama M20 gereği `belirsiz`.
 
 ### 3.2 İçerik benzerliği (embedding)
 
@@ -241,6 +249,7 @@ Eşik sınırları: ΔK ≥ 0 iken eşik **kesin büyüktür** (0,50 kabul edilm
 | `kaynak_kredi_yok` | Kaynak veya hedef kredisi null; ΔK hesaplanamıyor | Her zaman açık |
 | `genel_ders_adi` | Kaynak veya hedef ad, normalleştirmeden sonra genel ifade listesinde (örn. "seçmeli", "seçmeli ders", "mesleki seçmeli", "proje", "staj"; ardından gelen sayı yok sayılır) (M17) | Her zaman açık; liste `MatchingAyarlari`nda |
 | `esik_alti_karar_bekliyor` | Kredi kuralı geçildi, ad eşiği geçilemedi (A1) | Geçici; danışman kararıyla değişecek |
+| `ders_numarasi_farkli` | İki adın ikisi de numarayla bitiyor ve numaralar farklı (M20) | Her zaman açık |
 | `esige_yakin` | `ad_benzerligi` ile ilgili eşik arasındaki fark ≤ `esik_yakinlik_toleransi` | Ayar belirlenene kadar **kapalı** |
 | `ad_icerik_celiskisi` | Ad eşiği geçildi ama `icerik_benzerligi < icerik_celiski_esigi` (tek yön; U14) | Kalibrasyona kadar **kapalı**; açıldığında hem uyarı (M8) hem belirsizlik nedeni olur |
 
@@ -302,7 +311,7 @@ CiftSonucu
 
 `KuralKodu`: `dk_sifir_veya_arti`, `dk_eksi_bir`, `dk_eksi_iki_ve_alti`, `kredi_hesaplanamadi`.
 
-`BelirsizlikKodu`: `kaynak_kredi_yok`, `genel_ders_adi`, `esik_alti_karar_bekliyor`, `esige_yakin`, `ad_icerik_celiskisi`.
+`BelirsizlikKodu`: `kaynak_kredi_yok`, `genel_ders_adi`, `ders_numarasi_farkli`, `esik_alti_karar_bekliyor`, `esige_yakin`, `ad_icerik_celiskisi`.
 
 `MatchingUyariKodu`: `kaynak_icerik_yok`, `hedef_icerik_eksik`, `icerik_uyumsuzlugu`.
 
@@ -312,7 +321,7 @@ Hoca ekranında öneri, ilgili `petition_courses` satırının yanında varsayı
 
 ## 6. Veritabanı kayıt yapısı (Miray için) [ÖNERİ]
 
-Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir. Tablo adları, sütun tipleri, model ve migration Miray'ındır. Parser tablolarının adları henüz kesinleşmediği için aşağıda "Parser analiz kaydı" olarak geçer.
+Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir. Tablo adları, sütun tipleri, model ve migration Miray'ındır. Parser tabloları: `parser_analyses`, `parser_raw_outputs`, `parser_corrections`, `parser_approvals`. Alan adları ve durum değerleri Parser tablolarıyla aynı kuralı izler (`isleniyor`, `_tarihi`). Aşağıdaki "Parser analiz kaydı" `parser_analyses` satırıdır.
 
 ### 6.1 İlkeler
 
@@ -321,10 +330,15 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 - Çalıştırmanın geçerliliği bir sütunda tutulmaz, **hesaplanır**:
 
   ```
-  çalıştırma geçerli  ⇔  bağlı her analiz için: kaydedilen onaylanan sürüm == analizin güncel düzeltme sürümü
+  çalıştırma geçerli  ⇔  bağlı her analiz için:
+                             (a) kaydedilen onaylanan sürüm == analizin güncel düzeltme sürümü
+                           ∧ (b) analiz, belgenin güncel sürümündeki en son başarılı analizdir
+                                 (Parser tarafındaki uygunluk kuralına göre)
+                           ∧ (c) Parser–Matching sözleşmesi K1–K5 sağlanıyor
+                         ∧ (d) girdi_ciftleri == dilekçedeki güncel çiftler (aynı kod kuralıyla, §6.5)
   ```
 
-  Kaynak veya hedef paketteki bir düzeltme, eski Matching sonucunu kendiliğinden geçersiz kılar. Dilekçedeki çiftler değişirse (ekleme, silme) de yeni çalıştırma gerekir.
+  Kaynak veya hedef pakette düzeltme, yeni belge sürümü, aynı belgeye yeni başarılı analiz ya da dilekçedeki çiftlerde ekleme, silme veya kod değişikliği, eski çalıştırmayı kendiliğinden geçersiz kılar. Geçersiz çalıştırma **silinmez**; geçmiş kayıt olarak kalır, güncel sonuç olarak kullanılmaz. Geçerlilik için sütun eklenmez.
 - Öğretim elemanının nihai kararı bu tablolarda tutulmaz; `petition_courses.karar` ve mevcut değerlendirme akışında kalır.
 
 ### 6.2 Matching çalıştırması (dilekçe başına, her çalıştırmada bir kayıt)
@@ -333,7 +347,7 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 |---|---|---|
 | `id` | ✔ | |
 | `petition_id` | ✔ | `petitions.id` |
-| `durum` | ✔ | `bekliyor` \| `calisiyor` \| `tamamlandi` \| `basarisiz` |
+| `durum` | ✔ | `bekliyor` \| `isleniyor` \| `tamamlandi` \| `basarisiz` |
 | `hata_kodu` | | Yalnızca `basarisiz` ise dolu (§2.2 G1–G5) |
 | `sozlesme_surumu` | ✔ | `"1.0"` |
 | `matching_surumu` | ✔ | Örn. `matching-0.1.0` |
@@ -342,7 +356,9 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 | `ayarlar` | ✔ | `MatchingAyarlari` (JSON) |
 | `cikti` | `tamamlandi` ise ✔ | `MatchingCiktisi`nin tamamı (JSON); değiştirilmez |
 | `baslatan_kullanici_id` | ✔ | `users.id`, rol `hoca` |
-| `olusturma_zamani`, `tamamlanma_zamani` | ilki ✔ | |
+| `girdi_ciftleri` | ✔ | Çalıştırmanın değerlendirdiği çiftlerin değişmez kopyası (JSON, §6.5) |
+| `olusturma_tarihi` | ✔ | |
+| `baslangic_tarihi`, `bitis_tarihi` | | Çalışma başlayınca / bitince dolar |
 
 ### 6.3 Çalıştırmanın kullandığı analizler (çalıştırma başına bir veya daha çok kayıt)
 
@@ -380,6 +396,29 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 
 ---
 
+### 6.5 Çift kopyası ve silme davranışı
+
+`girdi_ciftleri`, çalıştırma başlatılırken dilekçedeki çiftlerin kopyasıdır ve sonradan değiştirilmez:
+
+```text
+[{ "petition_course_id": int, "kaynak_kodu": str | null, "hedef_kodu": str | null }, ...]
+```
+
+Kod kuralı (geçerlilik koşulu (d) ile karşılaştırmada da aynısı uygulanır):
+
+- Kod, Parser'ın `ders_kodu_normallestir` fonksiyonuyla normalleşebiliyorsa **normalleştirilmiş** hâli ("bil 101" → "BIL101").
+- Normalleşemiyorsa (fonksiyon `None` döner) **ham değer olduğu gibi**. Böylece boş kod ile geçersiz kod (`dilekce_kodu_yok` / `dilekce_kodu_gecersiz`) ayırt edilir ve geçersiz bir kodun başka bir geçersiz kodla değiştirilmesi de fark edilir.
+- Kod hiç yoksa (boş veya yalnızca boşluk) `null`.
+
+Silme davranışı:
+
+| Silinen | Sonuç |
+|---|---|
+| Dilekçe (`petitions`) | Bağlı Matching çalıştırmaları, kullanılan analiz kayıtları ve çift sonuçları silinir (CASCADE). Parser kayıtlarıyla aynı davranış. |
+| Tek bir ders satırı (`petition_courses`) | O satıra bağlı çift sonuçları silinir (CASCADE). Çalıştırmanın kendisi kalır ama koşul (d) gereği geçersiz olur. |
+
+---
+
 ## 7. Test seti (M11) [ÖNERİ]
 
 ### 7.1 Sorumluluklar
@@ -406,6 +445,22 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 - Aynı başvurudan gelen örnekler aynı bölümde tutulur.
 - Önerilen kayıt: `{ornek_id, bolum: "ayar" | "test", kaynak_ders, hedef_ders, beklenen_oneri, etiketleyen_rol, not}`. Kişisel veri içermez.
 - Ölçümler: öneri bazında kesinlik/duyarlılık (özellikle yanlış `kabul` oranı), belirsiz oranı.
+
+---
+
+### 7.4 Gerçek veri ve yöntem seçimi (9 Aralık 2026)
+
+Test seti `matching_test_seti.json` (BİTİRME projesinde): 8 gerçek vaka, 157 çift (137 kabul, 20 ret). Kişisel veri içermez. Bölümler vaka bazında: ayar V01, V02, V04, V06 (92 çift, 10 ret); test V03, V05, V07, V08 (65 çift, 10 ret). Repoya eklenmeden önce ekip ve danışman onayı alınacaktır.
+
+Ayar bölümünde yöntem karşılaştırması (M21 kararının dayanağı):
+
+| Yöntem | Doğru kabul | Kabul → belirsiz | Kabul → ret | Yanlış kabul (ret → kabul) |
+|---|---|---|---|---|
+| `metin-difflib-0.1` (v0.1) | 70/82 | 11 | 1 | **7/10** |
+| kelime-Dice + M20 | 66/82 | 15 | 1 | 3/10 |
+| **`kelime-jaccard-0.1` + M20** | 62/82 | 19 | 1 | **2/10** |
+
+Kalan 2 yanlış kabul (`matching_disi_sebep_olasi` bayraklı: aynı adlı Fizik II ve Yapay Zeka) Matching'in göremediği bir gerekçeyle reddedilmiş görünüyor. Tek "kabul → ret" örneği Beden Eğitimi II'dir (ΔK = −2, `kural_disi_kabul`). Nihai test bölümü yöntem seçiminde kullanılmamıştır; v0.2 kodu tamamlanınca bir kez ölçülecektir.
 
 ---
 
@@ -454,6 +509,12 @@ Kural katmanı testlerinde skorlar sabit verilir (sahte ad ve içerik yöntemi).
 | T27 | "Programlama" | "Nesne Yönelimli Programlama" | Ad benzerliği 1,00 **değil** |
 | T28 | "Seçmeli Ders I" | "Mesleki Seçmeli I"; ΔK = 0 | belirsiz (`genel_ders_adi`), ad skoru yüksek olsa da |
 | T29 | "Bitirme Projesi" | "Bitirme Projesi"; ΔK = 0 | Ad listede tek başına "proje" değil; normal kural (kabul) |
+| T58 | "Matematik I" | "Matematik II"; ΔK = 0 | Ad benzerliği 1,00 ama `belirsiz` (`ders_numarasi_farkli`) (M20) |
+| T59 | "Görsel Programlama I" | "Görsel Programlama"; ΔK = +1 | Yalnızca biri numaralı; M20 uygulanmaz, kabul |
+| T60 | "Fizik I" | "Fizik II"; ΔK = −2 | `ret` (ΔK önceliklidir) |
+| T61 | "Sistem Analizi ve Tasarımı" | "Algoritma Analizi ve Tasarımı"; ΔK = +1 | Ad benzerliği 0,50; kabul **değil** (gerçek veride komisyon ret) (M21) |
+| T62 | "Veri Yapıları ve Algoritma" | "Veri Yapıları"; ΔK = +2 | Ad benzerliği 0,6667 ("ve" dolgu kelimesi atılır); kabul |
+| T63 | "Bilgisayar Programlama I" | "Bilgisayar Programlamaya Giriş" | Ad benzerliği 0,25 (ekler kökleştirilmez) |
 
 ### 8.5 Eksik ders paketi (M3)
 
@@ -511,10 +572,10 @@ Kural katmanı testlerinde skorlar sabit verilir (sahte ad ve içerik yöntemi).
 | # | Konu | Not |
 |---|---|---|
 | A1 | **Eşik altı çiftler** (kredi kuralı geçildi, ad eşiği geçilemedi) | **Danışman hocaya sorulacak.** Bu sürümde geçici olarak `belirsiz` + `esik_alti_karar_bekliyor`; davranış test edilmez. |
-| A2 | Ders adı benzerliği yönteminin seçimi | Test setinin ayar bölümüyle; §3.1'deki uyarı dikkate alınır |
+| ~~A2~~ | ~~Ders adı benzerliği yönteminin seçimi~~ | **Kapandı:** M21, `kelime-jaccard-0.1` (§3.1, §7.4) |
 | A3 | İçerik bileşenlerinin ağırlıkları ve embedding modeli | Test setinin ayar bölümüyle |
 | A4 | Tolerans değerleri ve genel ad listesinin genişletilmesi | Test setinin ayar bölümüyle |
-| A5 | **Ekip bilgilendirmesi:** M14 (çiftlerin dilekçeden alınması) Miray'ın "dilekçe eşlemeleri kapsam dışı" notunu değiştiriyor; §6.4'e `petition_course_id` eklendi | Miray ve Meryem onaylamalı |
+| ~~A5~~ | ~~M14'ün ekip onayı~~ | **Kapandı (9 Aralık):** Miray ve Meryem onayladı; sonuçlar `petition_courses.id`'ye bağlanır. Öğrencinin seçtiği çift doğru kabul edilmez, Matching kendi kurallarıyla öneri üretir. |
 
 ---
 

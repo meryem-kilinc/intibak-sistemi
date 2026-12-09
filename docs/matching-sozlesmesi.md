@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Belge sürümü | **v0.4.2 (taslak)**: Matching yalnızca dilekçedeki ders çiftlerini değerlendirir (M14); Parser'a dokunulmaz (M19); M1–M19 işlendi |
+| Belge sürümü | **v0.4.3**: Matching v0.1 koduyla uyumlu hâle getirildi; uygulama kararları U1–U18 eklendi (§10) |
 | Matching sözleşmesi | `MATCHING_SOZLESME_SURUMU = "1.0"` (öneri; `app/agents/matching/sozlesme.py`) |
 | Dayandığı belgeler | İkinci Prototip Görev Bilgilendirmesi; Parser–Matching Entegrasyon Sözleşmesi v1.1 |
 | Sorumlu | Aslı (Matching Agent) |
@@ -29,7 +29,7 @@ Matching için henüz kod yoktur. Bu belgedeki yapıların hepsi `app/agents/mat
 | M6 | Kredi uyuşmazlığı | Esas değer **transkriptteki** yerel kredidir. Ders paketindeki kredi farklıysa onay ekranında uyarı gösterilir; öğretim elemanı değeri kesinleştirir. Matching yalnızca **onaylanmış** yerel krediyi kullanır. |
 | M7 | Skor türleri ve eşikler | **Ders adı benzerliği metin tabanlı** bir yöntemle hesaplanır; %50 ve %70 eşikleri **yalnızca bu skora** uygulanır. **Embedding yalnızca içerik** (açıklama, haftalık konular, öğrenme çıktıları) için kullanılır. Ham embedding skoru kabul/ret eşiği olarak kullanılmaz. Embedding kalibrasyonu ileride etiketli veriyle değerlendirilir. |
 | M8 | İçerik benzerliğinin rolü | İçerik benzerliği **ayrı skor** olarak hesaplanır ve gerekçede gösterilir. Belirgin içerik uyuşmazlıkları **uyarı** olarak raporlanır. Kredi ve ad kurallarına içerik eşiği **eklenmez**; test sonuçlarına göre ileride eklenebilir. |
-| M9 | Belirsiz sonucu | Öneri şu durumlarda **belirsiz** olur: en iyi skorun eşiğe çok yakın olması; yerel kredi eksik olduğu için ΔK'nin hesaplanamaması; ders adı veya içerik bilgisinin karşılaştırma için yetersiz olması (M17); ad benzerliği ile içerik karşılaştırmasının belirgin biçimde çelişmesi. Yakınlık toleransı sabit değildir; test verisiyle belirlenir. ("Birbirine yakın hedef adaylar" koşulu M14 ile geçersizleşti; aday araması yapılmıyor.) |
+| M9 | Belirsiz sonucu | Öneri şu durumlarda **belirsiz** olur: en iyi skorun eşiğe çok yakın olması; yerel kredi eksik olduğu için ΔK'nin hesaplanamaması; ders adı veya içerik bilgisinin karşılaştırma için yetersiz olması (M17); ad eşiği geçildiği hâlde içerik benzerliğinin belirgin biçimde düşük olması (U14). Yakınlık toleransı sabit değildir; test verisiyle belirlenir. ("Birbirine yakın hedef adaylar" koşulu M14 ile geçersizleşti; aday araması yapılmıyor.) |
 | M10 | Bire bir eşleştirme | Bir kaynak ders en fazla bir hedefe, bir hedef ders en fazla bir kaynak derse karşılık gelir. Öğrenci çiftleri dilekçede zaten bire bir seçer (M14). Birden fazla kaynak dersin bir hedefi birlikte karşılaması sonraki aşamaya bırakılmıştır. |
 | M11 | Test seti | Gerçek intibak değerlendirmelerinden oluşturulur. Örneklerin toplanması ve anonimleştirilmesini Aslı koordine eder; etiketleri (kabul / ret / belirsiz) öğretim elemanı veya akademik uzman doğrular; Matching test formatına dönüştürme, model karşılaştırması ve performans ölçümü Matching geliştirmesinin parçasıdır. Ayar ve nihai test verisi **ayrı** tutulur (§7). |
 | M12 | Veritabanı geçişi ve yerel kredi | Alembic kurulacak (önce altyapı ve baseline, sonra yedek/kopya/şema kontrolleri, sonra yeni tablolar). Veritabanı sıfırlanmaz; değişiklikler `alembic upgrade head` ile gelir. **`petition_courses` tablosuna yerel kredi sütunu eklenmeyecek** (Parser–Matching sözleşmesi v1.1'deki U4 kararı değişti). Matching yerel krediyi yalnızca onaylanmış Parser verisinden alır. |
@@ -38,8 +38,8 @@ Matching için henüz kod yoktur. Bu belgedeki yapıların hepsi `app/agents/mat
 | M15 | Çiftin Parser dersleriyle eşlenmesi | Dilekçedeki kaynak ders kodu onaylı transkriptte (ve varsa kaynak ders paketinde), hedef ders kodu onaylı hedef pakette **normalleştirilmiş ders koduyla** aranır. Bulunamazsa çift değerlendirilmez; `kaynak_transkriptte_yok` veya `hedef_pakette_yok` nedeniyle **manuel incelemeye** gider. Ada göre arama yapılmaz. |
 | M16 | Dilekçede olmayan dersler | Transkriptte olup dilekçede yer almayan derslere **dokunulmaz**; Matching çıktısında yer almazlar. |
 | M17 | Genel adlı dersler | Adı "seçmeli", "proje", "staj" gibi genel ifadelerden oluşan çiftlerde ad benzerliği yanıltıcıdır. Bu çiftler **belirsiz** olur (`genel_ders_adi`). İfade listesi test setiyle genişletilir. |
-| M19 | **Parser'a dokunulmaz** | Matching Parser çıktısını **yalnızca okur**. `app/agents/parser/` altındaki hiçbir dosya, model, kural veya sürüm Matching geliştirmesi kapsamında değiştirilmez. Matching, Parser alanlarını yeniden ayrıştırmaz, yeniden normalleştirmez, düzeltmez ve Parser'ın yaptığı işi tekrarlayan kendi kuralını yazmaz (bkz. §2.2). Parser'da bir eksik görülürse Matching'de geçici çözüm yazılmaz; Meryem'e bildirilir. |
 | M18 | Hedef paketin resmîliği | Öğrencinin yüklediği hedef paketin resmî KSÜ içeriği olduğunun doğrulanması **sonraki aşamaya** bırakıldı. Prototipte ayrı bir kontrol yoktur; bilinen kısıt olarak README'ye yazılır. |
+| M19 | **Parser'a dokunulmaz** | Matching Parser çıktısını **yalnızca okur**. `app/agents/parser/` altındaki hiçbir dosya, model, kural veya sürüm Matching geliştirmesi kapsamında değiştirilmez. Matching, Parser alanlarını yeniden ayrıştırmaz, yeniden normalleştirmez, düzeltmez ve Parser'ın yaptığı işi tekrarlayan kendi kuralını yazmaz (bkz. §2.1). Parser'da bir eksik görülürse Matching'de geçici çözüm yazılmaz; Meryem'e bildirilir. |
 
 Görev Bilgilendirmesi'ndeki kredi kuralları (ΔK yönü M2'ye, eşikler M7'ye göre ders adı skoruna):
 
@@ -100,7 +100,7 @@ GirdiBelgesi                              # her biri bir Parser analizine karş�
   belge_id: int                           # documents.id
   rol: "kaynak_transkript" | "kaynak_ders_paketi" | "hedef_ders_paketi"
   parser_surumu: str
-  sozlesme_surumu: "1.1"
+  sozlesme_surumu: str                    # Parser sözleşme sürümü; "1.1" dışındaki değer G3'te reddedilir
   onay_var: bool                          # öğretim elemanı bu analizi onayladı mı
   onaylanan_duzeltme_surumu: int | null   # onay yoksa null
   guncel_duzeltme_surumu: int             # analizin şu anki düzeltme sürümü
@@ -150,7 +150,7 @@ HedefDers                                 # onaylanmış hedef paket analizinden
 
 `KaynakDers` ve `HedefDers` içinde **`akts` ve Parser `guven_skoru` yoktur** (M5). Modeller `extra="forbid"` kullanır; bu alanlarla gelen girdi reddedilir.
 
-### 2.2 Parser ile ilişki (M19)
+### 2.1 Parser ile ilişki (M19)
 
 | Matching ne yapar | Matching ne yapmaz |
 |---|---|
@@ -163,7 +163,7 @@ HedefDers                                 # onaylanmış hedef paket analizinden
 
 Matching'in kendi kuralları (ad benzerliği için Türkçe metin normalleştirmesi, genel ad listesi, kredi kuralı) **yalnızca karşılaştırma içindir**: skor hesaplanırken geçici olarak uygulanır; Parser değerleri ve çıktıdaki ad/kod kopyaları değiştirilmez.
 
-### 2.1 Giriş kontrolleri
+### 2.2 Giriş kontrolleri
 
 Bu kontroller Matching'in giriş noktasında yapılır; çağıran tarafa bırakılmaz.
 
@@ -223,7 +223,7 @@ Kredi eksikliği çifti manuel incelemeye göndermez; çift değerlendirilir ve 
 
 ### 4.1 Her dilekçe çifti için
 
-1. **Eşleme:** Çift, §2.1'deki C1–C5 koşullarıyla Parser derslerine eşlenir. Bir koşul sağlanmazsa çift manuel incelemeye gider ve diğer adımlar uygulanmaz.
+1. **Eşleme:** Çift, §2.2'deki C1–C5 koşullarıyla Parser derslerine eşlenir. Bir koşul sağlanmazsa çift manuel incelemeye gider ve diğer adımlar uygulanmaz.
 2. **Skorlar:** `ad_benzerligi` ve (iki tarafta içerik varsa) `icerik_benzerligi` hesaplanır.
 3. **Kredi:** `delta_k = kaynak.yerel_kredi − hedef.yerel_kredi` (M2).
 4. **Kural:** §0'daki tablo uygulanır. ΔK ≤ −2 ise ad benzerliğine bakılmaz.
@@ -242,7 +242,7 @@ Eşik sınırları: ΔK ≥ 0 iken eşik **kesin büyüktür** (0,50 kabul edilm
 | `genel_ders_adi` | Kaynak veya hedef ad, normalleştirmeden sonra genel ifade listesinde (örn. "seçmeli", "seçmeli ders", "mesleki seçmeli", "proje", "staj"; ardından gelen sayı yok sayılır) (M17) | Her zaman açık; liste `MatchingAyarlari`nda |
 | `esik_alti_karar_bekliyor` | Kredi kuralı geçildi, ad eşiği geçilemedi (A1) | Geçici; danışman kararıyla değişecek |
 | `esige_yakin` | `ad_benzerligi` ile ilgili eşik arasındaki fark ≤ `esik_yakinlik_toleransi` | Ayar belirlenene kadar **kapalı** |
-| `ad_icerik_celiskisi` | `ad_benzerligi` yüksek ama `icerik_benzerligi` belirgin biçimde düşük, ya da tersi | Kalibrasyona kadar **kapalı**; açıldığında hem uyarı (M8) hem belirsizlik nedeni olur |
+| `ad_icerik_celiskisi` | Ad eşiği geçildi ama `icerik_benzerligi < icerik_celiski_esigi` (tek yön; U14) | Kalibrasyona kadar **kapalı**; açıldığında hem uyarı (M8) hem belirsizlik nedeni olur |
 
 Ayarlar `MatchingAyarlari` modelinde tutulur ve çıktıya yazılır. Toleranslar `null` iken ilgili koşul çalışmaz. Aynı girdi ve aynı ayarla çıktı her zaman aynıdır.
 
@@ -273,7 +273,7 @@ MatchingCiktisi
 CiftSonucu
   petition_course_id: int                 # dilekçedeki çift
   sonuc_turu: "degerlendirildi" | "manuel_inceleme"
-  manuel_inceleme_nedeni: str | null      # §2.1 C1–C5; yalnızca manuel_inceleme ise dolu
+  manuel_inceleme_nedeni: str | null      # §2.2 C1–C5; yalnızca manuel_inceleme ise dolu
 
   kaynak_ders_ref: (analiz_id, ders_sirasi) | null
   hedef_ders_ref: (analiz_id, ders_sirasi) | null
@@ -334,7 +334,7 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 | `id` | ✔ | |
 | `petition_id` | ✔ | `petitions.id` |
 | `durum` | ✔ | `bekliyor` \| `calisiyor` \| `tamamlandi` \| `basarisiz` |
-| `hata_kodu` | | Yalnızca `basarisiz` ise dolu (§2.1 G1–G5) |
+| `hata_kodu` | | Yalnızca `basarisiz` ise dolu (§2.2 G1–G5) |
 | `sozlesme_surumu` | ✔ | `"1.0"` |
 | `matching_surumu` | ✔ | Örn. `matching-0.1.0` |
 | `ad_yontemi` | ✔ | Ders adı benzerliği yöntemi |
@@ -515,3 +515,48 @@ Kural katmanı testlerinde skorlar sabit verilir (sahte ad ve içerik yöntemi).
 | A3 | İçerik bileşenlerinin ağırlıkları ve embedding modeli | Test setinin ayar bölümüyle |
 | A4 | Tolerans değerleri ve genel ad listesinin genişletilmesi | Test setinin ayar bölümüyle |
 | A5 | **Ekip bilgilendirmesi:** M14 (çiftlerin dilekçeden alınması) Miray'ın "dilekçe eşlemeleri kapsam dışı" notunu değiştiriyor; §6.4'e `petition_course_id` eklendi | Miray ve Meryem onaylamalı |
+
+---
+
+## 10. Uygulama kararları (8–9 Aralık 2026, Matching v0.1 ile birlikte) [KARARLAŞTIRILDI]
+
+Matching v0.1 yazılırken sözleşmenin ayrıntı vermediği noktalarda verilen kararlar. Hepsi kodda uygulanmıştır.
+
+### 10.1 Giriş
+
+| # | Konu | Karar |
+|---|---|---|
+| U1 | `girdi_olustur` imzası | `girdi_olustur(petition_id, ciftler, belgeler, alan_kaynaklari=None) -> MatchingGirdisi`. `belgeler`: `List[Tuple[GirdiBelgesi, TranskriptCiktisi \| DersPaketiCiktisi]]` (onaylı görünüm, Parser modelleriyle). `alan_kaynaklari` isteğe bağlıdır; verilmezse her alan `"parser"` kabul edilir. |
+| U2 | Rol ile Parser çıktı türü uyuşmazlığı | Programlama hatasıdır: `ValueError`. Hata kodu yoktur. |
+| U3 | Aynı `analiz_id` girdide iki kez | Programlama hatasıdır: `ValueError`. |
+| U4 | `GirdiBelgesi.sozlesme_surumu` | Serbest metin; `"1.1"` dışındaki değer G3'te `sozlesme_surumu_desteklenmiyor` ile reddedilir. |
+| U5 | Kaynak transkript sayısı | Tam olarak 1 olmalı; hiç yoksa veya birden fazlaysa `onay_gecersiz`. |
+| U6 | Yerel kredi tipi | Sıkı tam sayı; `3.5` gibi `3.0` da reddedilir (Parser zaten tam sayı üretir). |
+| U7 | `alan_kaynaklari` | Bilinmeyen alan adı (örn. `akts`) reddedilir. |
+| U8 | `acik_uyarilar` | Parser çıktısındaki, `ders_kodu` alanı o dersle eşleşen uyarı kodları olduğu gibi taşınır. Yalnızca bilgi amaçlıdır; Matching bunlarla karar vermez. |
+| U9 | Kanıtlar | Transkriptin tek satır kanıtı, transkriptten gelen ve değeri dolu olan her alana (kod, ad, yerel kredi, not, dönem) yazılır. Parser kanıtı `null` ise (kişisel veri) kanıt yazılmaz, başka yerden üretilmez. İçerik alanlarının kanıtları paketteki alan bazlı kanıtlardan olduğu gibi alınır. `akts` kanıtı taşınmaz. |
+
+### 10.2 Eşleme ve içerik
+
+| # | Konu | Karar |
+|---|---|---|
+| U10 | C5 (çift tekrarı) | Parser'ın `ders_kodu_normallestir` fonksiyonuyla normalleştirilmiş kodlarla yapılır ("bil 101" ile "BIL101" tekrardır). C1'de elenen çiftler C5'e girmez. Kontrol sırası: C1 → C5 → C2 → C3 → C4. |
+| U11 | Kaynak pakette aynı kodlu birden fazla ders | İçerik alınmaz; `kaynak_icerik_yok` uyarısı. |
+| U12 | İçerik uyarıları | `kaynak_icerik_yok` ve `hedef_icerik_eksik` yalnızca üç içerik alanının (açıklama, konular, çıktılar) **hepsi** boşsa verilir. Eşleşen kaynak paket dersi yoksa da `kaynak_icerik_yok`. Kısmen boş alanlar `icerik_bilesenleri` içinde `null` olarak görünür. |
+
+### 10.3 Skor ve kural
+
+| # | Konu | Karar |
+|---|---|---|
+| U13 | Türkçe küçük harf | Ad karşılaştırmasında Türkçe küçük harfe çevrildikten sonra `ı` ve `i` aynı harf sayılır. Böylece İngilizce ders adları ("INTRODUCTION" / "Introduction") da eşit çıkar. |
+| U14 | Ad–içerik çelişkisi | Yalnızca tek yön: ad eşiği geçildi ama içerik düşük. Ters yönde ad eşiği geçilmediği için öneri zaten `kabul` olamaz. |
+| U15 | ΔK ≤ −2 | `ad_benzerligi = null` (hesaplanmaz). Gerekçede ad benzerliğinin kullanılmadığı belirtilir. |
+| U16 | Yuvarlama ve gerekçe | Skorlar ve eşiğe yakınlık farkı 4 basamağa yuvarlanır. Gerekçede sayılar 4 basamakla yazılır ("0,5040 > 0,50"). Pozitif ΔK "+1" biçiminde yazılır. Ret gerekçesine, içerik benzerliği hesaplanmışsa bilgi amaçlı eklenir. |
+| U17 | `icerik_yontemi` | Hiçbir çiftte içerik benzerliği hesaplanmadıysa `null`, en az birinde hesaplandıysa yöntemin adı. |
+| U18 | Sonuç tutarlılığı | `manuel_inceleme` sonucunda neden dolu ve öneri boş olmalı; `degerlendirildi` sonucunda öneri, uygulanan kural ve gerekçe dolu olmalı; `icerik_karsilastirmasi_yapildi`, `icerik_benzerligi`nin dolu olmasıyla tutarlı olmalı. |
+
+### 10.4 Parser ve API için açık noktalar (Matching'i etkilemez)
+
+1. Parser'dan yapılan her import `app/agents/parser/__init__.py` üzerinden `pdfplumber`'ı yükler; Matching bu pakete dolaylı olarak bağımlıdır.
+2. Parser modeli başarısız ayrıştırmada ders listesinin boş olmasını şart koşar; "başarısız ayrıştırma + elle girilen dersler" durumu bu modelle gösterilemez. Matching bu durumu her zaman kullanılamaz sayar. API'nin bu durumu nasıl ele alacağı Meryem'de.
+3. Öğretim elemanı ders eklerse birleştirilmiş görünümdeki sıra ham çıktıdaki sıradan farklı olabilir; `ders_sirasi`'nin hangi listeye göre verileceğini API netleştirmeli.

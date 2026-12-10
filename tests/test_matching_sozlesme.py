@@ -1,4 +1,4 @@
-"""Matching sözleşmesi (v1.0) Pydantic doğrulamaları: T19, T52–T54 ve model tutarlılığı."""
+"""Matching sözleşmesi (çıktı şeması v1.1) Pydantic doğrulamaları: T19, T52–T54, T77–T78 ve model tutarlılığı."""
 
 import pytest
 from pydantic import ValidationError
@@ -13,6 +13,7 @@ from app.agents.matching.sozlesme import (
     MatchingAyarlari,
     MatchingCiktisi,
     MatchingGirdisi,
+    MatchingUyariKodu,
 )
 
 REF = {"analiz_id": 1, "ders_sirasi": 0}
@@ -41,7 +42,22 @@ def _sonuc(**alanlar):
 
 
 def test_surumler():
-    assert MATCHING_SOZLESME_SURUMU == "1.0" and MATCHING_SURUMU == "matching-0.2.0"
+    assert MATCHING_SOZLESME_SURUMU == "1.1" and MATCHING_SURUMU == "matching-0.3.0"
+
+
+def test_T77_surumler_ve_uyari_kodu_sirasi():
+    assert MATCHING_SURUMU == "matching-0.3.0" and MATCHING_SOZLESME_SURUMU == "1.1"
+    assert [kod.value for kod in MatchingUyariKodu] == [
+        "kaynak_icerik_yok", "hedef_icerik_eksik", "icerik_uyumsuzlugu", "icerik_modeli_yok"]
+
+
+def test_T78_icerik_celiski_esigi_varsayilan_kapali():
+    assert MatchingAyarlari().icerik_celiski_esigi is None
+
+
+def test_icerik_modeli_yok_cikti_uyarisi_olarak_gecerli():
+    assert _sonuc(icerik_benzerligi=None, icerik_karsilastirmasi_yapildi=False,
+                  uyarilar=["icerik_modeli_yok"]).sozlesme_json()["uyarilar"] == ["icerik_modeli_yok"]
 
 
 def test_not_alani_json_da_not_adiyla():
@@ -162,6 +178,6 @@ def test_girdi_en_az_bir_cift_ve_hedef_ders():
 def test_cikti_sozlesme_surumu_sabit():
     veri = {"matching_surumu": MATCHING_SURUMU, "ad_yontemi": "metin-difflib-0.1", "ayarlar": {},
             "petition_id": 1, "belgeler": [], "sonuclar": []}
-    assert MatchingCiktisi.model_validate(veri).sozlesme_surumu == "1.0"
+    assert MatchingCiktisi.model_validate(veri).sozlesme_surumu == "1.1"
     with pytest.raises(ValidationError):
         MatchingCiktisi.model_validate({**veri, "sozlesme_surumu": "2.0"})

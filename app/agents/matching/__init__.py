@@ -18,10 +18,10 @@ Parser'ın `ders_kodu_normallestir` fonksiyonuyla normalleştirilir. Parser'da b
 geçici çözüm yazılmaz.
 
 Modüller:
-    sozlesme   : Girdi/çıktı Pydantic modelleri ve kod enum'ları (sözleşme v1.0)
+    sozlesme   : Girdi/çıktı Pydantic modelleri ve kod enum'ları (çıktı şeması v1.1)
     girdi      : `girdi_olustur` ve G1–G5 kontrolleri
     eslestirme : Çiftlerin Parser dersleriyle eşlenmesi (C1–C5)
-    benzerlik  : Ad ve içerik benzerliği arayüzleri ve yöntemleri
+    benzerlik  : Ad ve içerik benzerliği arayüzleri ve yöntemleri; kodlayıcı arayüzü (M23)
     kurallar   : Kredi kuralı, belirsizlik, genel ad ve gerekçe (saf fonksiyonlar)
     ajan       : `eslestir`
 
@@ -29,11 +29,18 @@ Kullanım:
     from app.agents.matching import eslestir, girdi_olustur
 
     girdi = girdi_olustur(petition_id, ciftler, [(girdi_belgesi, parser_ciktisi), ...])
-    cikti = eslestir(girdi)
+    cikti = eslestir(girdi, kodlayici=kodlayici)   # kodlayıcıyı API verir; model kapalıysa
+                                                   # KullanilamayanKodlayici("neden")
     cikti.sozlesme_json()
+
+Matching modeli yüklemez; `torch`, `sentence_transformers`, `transformers` ve `numpy` içe aktarılmaz.
 """
 
 from app.agents.matching.ajan import eslestir
+from app.agents.matching.benzerlik import Kodlayici, KodlayiciIcerikYontemi, KullanilamayanKodlayici
 from app.agents.matching.girdi import GirdiHatasi, girdi_olustur
 
-__all__ = ["eslestir", "girdi_olustur", "GirdiHatasi"]
+__all__ = [
+    "eslestir", "girdi_olustur", "GirdiHatasi",
+    "Kodlayici", "KodlayiciIcerikYontemi", "KullanilamayanKodlayici",
+]

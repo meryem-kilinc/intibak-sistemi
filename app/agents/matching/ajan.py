@@ -4,15 +4,23 @@ Matching Agent çalıştırıcısı (sözleşme §4.1, §5).
 Her dilekçe çifti için: eşleme (C1–C5) → skorlar → kredi kuralı → belirsizlik → gerekçe.
 Dilekçedeki her çift için tam olarak bir `CiftSonucu` üretilir. Aynı girdi ve aynı ayarla çıktı her zaman
 aynıdır.
+
+Kodlayıcı verilirse (M23) içerik metinleri çiftler değerlendirilmeden önce tek çağrıda kodlanır (U25). Kodlayıcı
+hata verirse çalıştırma çökmez: içerik hiç hesaplanmamış sayılır ve içeriği hesaplanabilecek çiftlere
+`icerik_modeli_yok` yazılır (U27).
 """
 
-from typing import Optional
+import logging
+from typing import Iterator, List, Optional, Tuple
 
 from app.agents.matching.benzerlik import (
     AdBenzerligiYontemi,
     IcerikBenzerligiYontemi,
     IcerikYok,
     KelimeJaccardYontemi,
+    Kodlayici,
+    KodlayiciIcerikYontemi,
+    _icerik_metni_hazirla,
 )
 from app.agents.matching.eslestirme import _ciftleri_esle, _Eslesme
 from app.agents.matching.kurallar import (
@@ -37,6 +45,8 @@ from app.agents.matching.sozlesme import (
     SonucTuru,
 )
 
+logger = logging.getLogger(__name__)
+
 # Çıktıdaki bileşen adı → ders modelindeki alan adı
 _ICERIK_BILESENLERI = (
     ("aciklama", "ders_aciklamasi"),
@@ -50,17 +60,37 @@ def _kopya(deger):
 
 
 def _icerik_yok(ders) -> bool:
-    """Üç içerik alanının hepsi boş mu? (Kısmen boş alanlar yalnızca bileşenlerde null görünür.)"""
-    return all(getattr(ders, alan) is None for _, alan in _ICERIK_BILESENLERI)
+    """Üç içerik alanının hepsi boş mu (U12; "boş" U24'e göre)? Kısmen boş alanlar yalnızca bileşenlerde null
+    görünür."""
+    return all(_icerik_metni_hazirla(getattr(ders, alan)) is None for _, alan in _ICERIK_BILESENLERI)
+
+
+def _karsilastirilabilir_metinler(eslesme: _Eslesme) -> Iterator[Tuple[str, str]]:
+    """Eşlemesi başarılı çiftte iki tarafı da dolu bileşenlerin (kaynak, hedef) hazırlanmış metinleri; bileşen
+    sırasıyla. Başarısız eşlemede boştur."""
+    if eslesme.neden is not None:
+        return
+    for _, alan in _ICERIK_BILESENLERI:
+        kaynak_metni = _icerik_metni_hazirla(getattr(eslesme.kaynak, alan))
+        hedef_metni = _icerik_metni_hazirla(getattr(eslesme.hedef, alan))
+        if kaynak_metni is not None and hedef_metni is not None:
+            yield kaynak_metni, hedef_metni
+
+
+def _kodlanacak_metinler(eslesmeler: List[_Eslesme]) -> List[str]:
+    """Kodlayıcıya gidecek metinler (U25): çift sırası, bileşen sırası, önce kaynak sonra hedef. Tekrarlar
+    `hazirla` içinde ayıklanır."""
+    return [metin for eslesme in eslesmeler
+            for ikili in _karsilastirilabilir_metinler(eslesme) for metin in ikili]
 
 
 def _icerik_hesapla(kaynak: KaynakDers, hedef: HedefDers, yontem: IcerikBenzerligiYontemi):
-    """Bileşen skorları (yalnızca iki tarafta da veri varsa) ve eşit ağırlıklı ortalama (M8, A3)."""
+    """Bileşen skorları (yalnızca iki tarafta da veri varsa; U24) ve eşit ağırlıklı ortalama (M8, U31)."""
     bilesenler = {}
     for bilesen, alan in _ICERIK_BILESENLERI:
         kaynak_degeri = getattr(kaynak, alan)
         hedef_degeri = getattr(hedef, alan)
-        if kaynak_degeri is None or hedef_degeri is None:
+        if _icerik_metni_hazirla(kaynak_degeri) is None or _icerik_metni_hazirla(hedef_degeri) is None:
             bilesenler[bilesen] = None
         else:
             bilesenler[bilesen] = _yuvarla(yontem.hesapla(bilesen, _kopya(kaynak_degeri), _kopya(hedef_degeri)))
@@ -88,6 +118,7 @@ def _cifti_degerlendir(
     ad_yontemi: AdBenzerligiYontemi,
     icerik_yontemi: IcerikBenzerligiYontemi,
     ayarlar: MatchingAyarlari,
+    icerik_modeli_yok: bool = False,
 ) -> CiftSonucu:
     ortak = _ortak_alanlar(cift, eslesme)
     if eslesme.neden is not None:
@@ -116,6 +147,9 @@ def _cifti_degerlendir(
         uyarilar.add(MatchingUyariKodu.kaynak_icerik_yok)
     if _icerik_yok(hedef):
         uyarilar.add(MatchingUyariKodu.hedef_icerik_eksik)
+    # U27: model kullanılamadı ve bu çiftin en az bir bileşeni hesaplanabilirdi
+    if icerik_modeli_yok and any(True for _ in _karsilastirilabilir_metinler(eslesme)):
+        uyarilar.add(MatchingUyariKodu.icerik_modeli_yok)
 
     return CiftSonucu(
         sonuc_turu=SonucTuru.degerlendirildi,
@@ -141,6 +175,7 @@ def eslestir(
     ad_yontemi: Optional[AdBenzerligiYontemi] = None,
     icerik_yontemi: Optional[IcerikBenzerligiYontemi] = None,
     ayarlar: Optional[MatchingAyarlari] = None,
+    kodlayici: Optional[Kodlayici] = None,
 ) -> MatchingCiktisi:
     """Dilekçedeki her çift için öneri üretir.
 
@@ -149,14 +184,35 @@ def eslestir(
         ad_yontemi: Ders adı benzerliği yöntemi; varsayılan `kelime-jaccard-0.1` (M21).
         icerik_yontemi: İçerik benzerliği yöntemi; varsayılan `IcerikYok` (içerik hesaplanmaz).
         ayarlar: Belirsizlik ayarları; varsayılan `MatchingAyarlari()` (toleranslar kapalı).
+        kodlayici: İçerik modeli kodlayıcısı (M23, U23); verilirse içerik `KodlayiciIcerikYontemi` ile
+            hesaplanır. `icerik_yontemi` ile birlikte verilemez (U30).
+
+    Raises:
+        ValueError: `kodlayici` ve `icerik_yontemi` birlikte verildiyse.
     """
+    if kodlayici is not None and icerik_yontemi is not None:
+        raise ValueError("kodlayici ve icerik_yontemi birlikte verilemez.")
     ad_yontemi = ad_yontemi if ad_yontemi is not None else KelimeJaccardYontemi()
-    icerik_yontemi = icerik_yontemi if icerik_yontemi is not None else IcerikYok()
     ayarlar = ayarlar.model_copy(deep=True) if ayarlar is not None else MatchingAyarlari()
 
     eslesmeler = _ciftleri_esle(girdi.ciftler, girdi.kaynak_dersler, girdi.hedef_dersler)
+
+    icerik_modeli_yok = False
+    if kodlayici is not None:
+        icerik_yontemi = KodlayiciIcerikYontemi(kodlayici)
+        try:
+            icerik_yontemi.hazirla(_kodlanacak_metinler(eslesmeler))
+        except Exception:
+            # U27: metinler günlüğe yazılmaz; içerik bu çalıştırmada hiç hesaplanmamış sayılır
+            logger.error("İçerik modeli kullanılamadı (kodlayıcı: %s); içerik skorları üretilmedi.",
+                         kodlayici.ad, exc_info=True)
+            icerik_yontemi = IcerikYok()
+            icerik_modeli_yok = True
+    elif icerik_yontemi is None:
+        icerik_yontemi = IcerikYok()
+
     sonuclar = [
-        _cifti_degerlendir(cift, eslesme, ad_yontemi, icerik_yontemi, ayarlar)
+        _cifti_degerlendir(cift, eslesme, ad_yontemi, icerik_yontemi, ayarlar, icerik_modeli_yok)
         for cift, eslesme in zip(girdi.ciftler, eslesmeler)
     ]
     icerik_hesaplandi = any(sonuc.icerik_karsilastirmasi_yapildi for sonuc in sonuclar)

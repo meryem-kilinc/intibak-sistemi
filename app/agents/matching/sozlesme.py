@@ -1,5 +1,5 @@
 """
-Matching Agent veri sözleşmesi (v1.0).
+Matching Agent veri sözleşmesi (çıktı şeması v1.1; girdi v1.0).
 
 Matching'in girdi ve çıktı modelleri (docs/matching-sozlesmesi.md §2, §4.2, §5). Alan adları Türkçe ve
 snake_case'tir. Bütün modeller bilinmeyen alanları reddeder (extra="forbid"); böylece sözleşmede olmayan
@@ -22,8 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.agents.parser.sozlesme import AyrismaDurumu, Kanit, UyariKodu
 
-MATCHING_SOZLESME_SURUMU = "1.0"
-MATCHING_SURUMU = "matching-0.2.0"
+MATCHING_SOZLESME_SURUMU = "1.1"  # U32: 1.1 ile `icerik_modeli_yok` uyarısı eklendi
+MATCHING_SURUMU = "matching-0.3.0"
 GIRDI_SURUMU = "1.0"
 # Matching'in kabul ettiği Parser sözleşme sürümü (G3)
 DESTEKLENEN_PARSER_SOZLESME_SURUMU = "1.1"
@@ -82,6 +82,7 @@ class MatchingUyariKodu(str, Enum):
     kaynak_icerik_yok = "kaynak_icerik_yok"
     hedef_icerik_eksik = "hedef_icerik_eksik"
     icerik_uyumsuzlugu = "icerik_uyumsuzlugu"
+    icerik_modeli_yok = "icerik_modeli_yok"  # v0.3 (U27): model bu çalıştırmada kullanılamadı
 
 
 class ManuelIncelemeNedeni(str, Enum):
@@ -273,7 +274,7 @@ class CiftSonucu(_MatchingModeli):
 
 
 class MatchingCiktisi(_MatchingModeli):
-    sozlesme_surumu: Literal["1.0"] = MATCHING_SOZLESME_SURUMU
+    sozlesme_surumu: Literal["1.1"] = MATCHING_SOZLESME_SURUMU
     matching_surumu: str = Field(min_length=1)
     ad_yontemi: str = Field(min_length=1)
     icerik_yontemi: Optional[str] = None  # İçerik hiç hesaplanmadıysa null

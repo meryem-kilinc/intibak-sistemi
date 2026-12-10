@@ -1,6 +1,6 @@
 """Matching kural katmanı: kredi kuralı, eşikler, belirsizlik, genel ad ve ad normalleştirme.
 
-Senaryolar: T01–T18, T25–T29, T50–T51. Kural testlerinde ad ve içerik skorları sabit verilir; gerçek ad
+Senaryolar: T01–T18, T25–T29, T50–T51; v0.3 içerik yöntemi birim testleri: U24, T67, T68, U27 doğrulamaları. Kural testlerinde ad ve içerik skorları sabit verilir; gerçek ad
 benzerliği yöntemi yalnızca T25–T29'da kullanılır.
 """
 
@@ -11,10 +11,14 @@ from app.agents.matching.benzerlik import (
     IcerikBenzerligiYontemi,
     IcerikYok,
     KelimeJaccardYontemi,
+    Kodlayici,
+    KodlayiciIcerikYontemi,
+    KullanilamayanKodlayici,
     MetinDifflibYontemi,
     SabitIcerikYontemi,
     _ad_normallestir,
     _ad_parcalari,
+    _icerik_metni_hazirla,
 )
 from app.agents.matching.kurallar import (
     AD_ESIGI_DK_EKSI_BIR,
@@ -428,3 +432,124 @@ def test_genel_ad_ve_numara_birlikte():
     _, sonuc, gerekce = _adlarla("Seçmeli Ders I", "Seçmeli Ders II")
     assert sonuc.belirsizlik_nedenleri == ("genel_ders_adi", "ders_numarasi_farkli")
     assert gerekce.index("Ders adı genel") < gerekce.index("Ders numaraları farklı")
+
+
+# ── v0.3: içerik metni hazırlama (U24) ve kodlayıcıyla içerik yöntemi (U23–U26) ─
+
+class SozlukKodlayici:
+    """Sahte kodlayıcı: metne göre sözlükten sabit vektör döndürür ve çağrıları kaydeder."""
+    ad = "sahte-kodlayici"
+
+    def __init__(self, vektorler):
+        self.vektorler = vektorler
+        self.cagrilar = []
+
+    def kodla(self, metinler):
+        self.cagrilar.append(list(metinler))
+        return [self.vektorler[metin] for metin in metinler]
+
+
+@pytest.mark.parametrize("deger, beklenen", [
+    (None, None), ("  Açıklama  ", "Açıklama"), ("   ", None), ("", None),
+    (["  A ", "", "B"], "A\nB"), ([], None), (["  "], None), (["B", "A"], "B\nA"),
+], ids=["null", "metin", "bosluk", "bos", "liste", "bos_liste", "bosluk_liste", "sira_korunur"])
+def test_U24_icerik_metni_hazirlama(deger, beklenen):
+    assert _icerik_metni_hazirla(deger) == beklenen
+
+
+def test_kodlayici_arayuzleri():
+    assert isinstance(SozlukKodlayici({}), Kodlayici)
+    assert isinstance(KullanilamayanKodlayici("x"), Kodlayici)
+    yontem = KodlayiciIcerikYontemi(SozlukKodlayici({}))
+    assert isinstance(yontem, IcerikBenzerligiYontemi)
+    assert yontem.ad == "sahte-kodlayici"  # U29: aynen
+
+
+def test_U30_kullanilamayan_kodlayici_hep_hata_verir():
+    kodlayici = KullanilamayanKodlayici("model kapalı")
+    assert kodlayici.ad == "kullanilamaz"
+    with pytest.raises(RuntimeError, match="model kapalı"):
+        kodlayici.kodla(["a"])
+
+
+def _kodlayici_yontemi(vektorler):
+    yontem = KodlayiciIcerikYontemi(SozlukKodlayici(vektorler))
+    yontem.hazirla(list(vektorler))
+    return yontem
+
+
+def test_T67_normalize_olmayan_vektorler_olcekten_bagimsiz():
+    yontem = _kodlayici_yontemi({"a": [3.0, 4.0], "b": [6.0, 8.0], "c": [4.0, 3.0]})
+    assert yontem.hesapla("aciklama", "a", "b") == 1.0
+    # [3,4]·[4,3] / (5·5) = 24/25
+    assert yontem.hesapla("aciklama", "a", "c") == pytest.approx(0.96)
+
+
+def test_T68_ters_yonlu_vektorler_sifir():
+    yontem = _kodlayici_yontemi({"a": [1.0, 2.0], "b": [-1.0, -2.0], "c": [2.0, -1.0]})
+    assert yontem.hesapla("aciklama", "a", "b") == 0.0
+    assert yontem.hesapla("aciklama", "a", "c") == 0.0  # dik: 0
+
+
+def test_U26_kosinus_birin_ustune_cikmaz():
+    yontem = _kodlayici_yontemi({"a": [0.1] * 7, "b": [0.1] * 7})
+    assert yontem.hesapla("aciklama", "a", "b") <= 1.0
+
+
+def test_hesapla_listeleri_ve_bosluklari_U24_ile_hazirlar():
+    yontem = _kodlayici_yontemi({"A\nB": [1.0, 0.0], "A": [1.0, 1.0]})
+    assert yontem.hesapla("konular", ["  A ", "", "B"], [" A\nB "]) == 1.0
+    assert yontem.hesapla("konular", ["  "], ["A"]) is None
+    assert yontem.hesapla("aciklama", "A", "   ") is None
+
+
+def test_hesapla_hazirla_olmadan_hata_verir():
+    yontem = KodlayiciIcerikYontemi(SozlukKodlayici({"a": [1.0]}))
+    with pytest.raises(RuntimeError):
+        yontem.hesapla("aciklama", "a", "a")
+    yontem.hazirla(["a"])
+    with pytest.raises(RuntimeError):
+        yontem.hesapla("aciklama", "a", "kodlanmamış metin")
+
+
+def test_hazirla_benzersiz_metinleri_bir_kez_ve_sirayla_gonderir():
+    kodlayici = SozlukKodlayici({"b": [1.0], "a": [2.0], "c": [3.0]})
+    KodlayiciIcerikYontemi(kodlayici).hazirla(["b", "a", "b", "c", "a"])
+    assert kodlayici.cagrilar == [["b", "a", "c"]]
+
+
+def test_hazirla_metin_yoksa_kodlayiciyi_cagirmaz():
+    kodlayici = SozlukKodlayici({})
+    KodlayiciIcerikYontemi(kodlayici).hazirla([])
+    assert kodlayici.cagrilar == []
+
+
+class SabitSonucKodlayici:
+    ad = "sabit-sonuc"
+
+    def __init__(self, sonuc):
+        self.sonuc = sonuc
+
+    def kodla(self, metinler):
+        return self.sonuc
+
+
+@pytest.mark.parametrize("sonuc", [
+    [[1.0, 0.0]],                                   # eksik vektör
+    [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],           # fazla vektör
+    [[1.0, 0.0], [1.0, 0.0, 0.0]],                  # farklı boyut
+    [[], []],                                       # sıfır boyut
+    [[1.0, 0.0], [0.0, 0.0]],                       # sıfır vektör
+    [[1.0, float("nan")], [1.0, 0.0]],              # nan
+    [[1.0, float("inf")], [1.0, 0.0]],              # sonsuz
+    None,                                           # vektör listesi değil
+], ids=["eksik", "fazla", "farkli_boyut", "sifir_boyut", "sifir_vektor", "nan", "sonsuz", "none"])
+def test_U27_hazirla_gecersiz_sonucu_reddeder(sonuc):
+    with pytest.raises((ValueError, TypeError)):
+        KodlayiciIcerikYontemi(SabitSonucKodlayici(sonuc)).hazirla(["a", "b"])
+
+
+def test_sabit_icerik_yontemi_bos_tarafta_none():
+    yontem = SabitIcerikYontemi(0.5)
+    assert yontem.hesapla("aciklama", "   ", "b") is None
+    assert yontem.hesapla("konular", ["a"], ["  ", ""]) is None

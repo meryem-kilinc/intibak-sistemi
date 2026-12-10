@@ -1,15 +1,19 @@
-"""Çift eşleme ve uçtan uca `eslestir`: T20–T24, T40–T49, T57 ve çıktı alanları.
+"""Çift eşleme ve uçtan uca `eslestir`: T20–T24, T40–T49, T57, T64–T79 ve çıktı alanları.
 
 Ad ve içerik skorları sahte yöntemlerle sabit verilir; gerçek ad yöntemi yalnızca varsayılan davranış testinde
 kullanılır.
 """
 
 import copy
+import logging
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from app.agents.matching import eslestir, girdi_olustur
+from app.agents.matching import KullanilamayanKodlayici, eslestir, girdi_olustur
 from app.agents.matching.benzerlik import IcerikYok, SabitIcerikYontemi
 from app.agents.matching.sozlesme import DilekceCifti, MatchingAyarlari
 from tests.test_matching_girdi import (
@@ -272,7 +276,7 @@ def test_T57_ayni_girdi_ayni_cikti():
 def test_cikti_ust_bilgileri():
     girdi = olustur(kaynak_paket=paket([p_ders(kod="BLM101")]))
     cikti = calistir(girdi, icerik=0.7)
-    assert cikti.sozlesme_surumu == "1.0" and cikti.matching_surumu == "matching-0.2.0"
+    assert cikti.sozlesme_surumu == "1.1" and cikti.matching_surumu == "matching-0.3.0"
     assert cikti.ad_yontemi == "sahte-ad" and cikti.icerik_yontemi == "sabit-icerik-test"
     assert cikti.petition_id == 1
     assert [b.analiz_id for b in cikti.belgeler] == [TRANSKRIPT_ID, HEDEF_PAKET_ID, KAYNAK_PAKET_ID]
@@ -325,3 +329,225 @@ def test_T18_uctan_uca_ad_icerik_celiskisi():
 def test_sozlesme_json_uretilebilir():
     json = calistir(olustur()).sozlesme_json()
     assert json["sonuclar"][0]["oneri"] == "kabul"
+
+
+# ── 8.9 İçerik modeli (M23, Matching v0.3): T64–T79 ────────────────────────────
+
+class SahteKodlayici:
+    """Metne göre sabit vektör döndüren sahte kodlayıcı; sözlükte olmayan metne `varsayilan` döner.
+
+    Çağrıları kaydeder; gerçek model indirilmez, torch gerekmez.
+    """
+    ad = "sahte-e5@test+query"
+
+    def __init__(self, vektorler=None, varsayilan=(1.0, 0.0)):
+        self.vektorler = dict(vektorler or {})
+        self.varsayilan = list(varsayilan)
+        self.cagrilar = []
+
+    def kodla(self, metinler):
+        self.cagrilar.append(list(metinler))
+        return [list(self.vektorler.get(metin, self.varsayilan)) for metin in metinler]
+
+
+class HataVerenKodlayici:
+    ad = "hata-veren"
+
+    def kodla(self, metinler):
+        raise RuntimeError("model bozuk")
+
+
+class SonucVerenKodlayici:
+    """Metin sayısından bağımsız olarak verilen (bozuk) sonucu döndürür."""
+    ad = "bozuk-sonuc"
+
+    def __init__(self, uret):
+        self.uret = uret
+
+    def kodla(self, metinler):
+        return self.uret(len(metinler))
+
+
+def _yalniz_aciklama(kod, aciklama, **alanlar):
+    return p_ders(kod=kod, aciklama=aciklama, konular=None, ciktilar=None, **alanlar)
+
+
+def test_T64_aciklama_kosinusu_ve_icerik_yontemi():
+    girdi = olustur(kaynak_paket=paket([_yalniz_aciklama("BLM101", "Kaynak açıklama")]),
+                    hedef=paket([_yalniz_aciklama("BIL101", "Hedef açıklama")]))
+    kodlayici = SahteKodlayici({"Kaynak açıklama": [1.0, 0.0], "Hedef açıklama": [1.0, 1.0]})
+    cikti = eslestir(girdi, kodlayici=kodlayici)
+    sonuc = cikti.sonuclar[0]
+    assert sonuc.icerik_bilesenleri.model_dump() == {"aciklama": 0.7071, "konular": None, "ciktilar": None}
+    assert sonuc.icerik_benzerligi == 0.7071 and sonuc.icerik_karsilastirmasi_yapildi
+    assert cikti.icerik_yontemi == "sahte-e5@test+query"
+    assert sonuc.uyarilar == []
+    assert "İçerik benzerliği 0,7071 (bilgi amaçlı)." in sonuc.gerekce
+
+
+def _iki_ciftli_girdi():
+    tr = transkript([t_ders(), t_ders(kod="BLM102", ad="İleri Programlama")])
+    kaynak_paket = paket([p_ders(kod="BLM101", aciklama="A", konular=["K"], ciktilar=None),
+                          p_ders(kod="BLM102", ad="İleri Programlama", aciklama="A", konular=None, ciktilar=["Ç"])])
+    hedef = paket([p_ders(kod="BIL101", aciklama="B", konular=["K"], ciktilar=None),
+                   p_ders(kod="BIL102", ad="İleri Programlama", aciklama="A", konular=None, ciktilar=["Ç"])])
+    return girdi_olustur(1, [cift(1), cift(2, "BLM102", "BIL102")],
+                         belgeler(tr=tr, hedef=hedef, kaynak_paket=kaynak_paket))
+
+
+def test_T65_kodlayici_bir_kez_benzersiz_metinlerle_ilk_gorulme_sirasinda():
+    kodlayici = SahteKodlayici({"A": [1.0, 0.0], "B": [0.0, 1.0], "K": [1.0, 1.0], "Ç": [2.0, 1.0]})
+    cikti = eslestir(_iki_ciftli_girdi(), kodlayici=kodlayici)
+    # Çift sırası, bileşen sırası (aciklama, konular, ciktilar), önce kaynak sonra hedef
+    assert kodlayici.cagrilar == [["A", "B", "K", "Ç"]]
+    birinci, ikinci = cikti.sonuclar
+    assert birinci.icerik_bilesenleri.model_dump() == {"aciklama": 0.0, "konular": 1.0, "ciktilar": None}
+    assert birinci.icerik_benzerligi == 0.5
+    assert ikinci.icerik_bilesenleri.model_dump() == {"aciklama": 1.0, "konular": None, "ciktilar": 1.0}
+
+
+def test_T66_kodlayiciya_onek_eklenmemis_hazirlanmis_metin_gider():
+    girdi = olustur(kaynak_paket=paket([p_ders(kod="BLM101", aciklama="  Kaynak metni \n", konular=[" K1 ", "K2"],
+                                               ciktilar=None)]),
+                    hedef=paket([p_ders(aciklama="Hedef metni", konular=["K1", "  ", "K2"], ciktilar=None)]))
+    kodlayici = SahteKodlayici()
+    eslestir(girdi, kodlayici=kodlayici)
+    assert kodlayici.cagrilar == [["Kaynak metni", "Hedef metni", "K1\nK2"]]
+    assert not any(metin.startswith(("query:", "passage:", "Instruct")) for metin in kodlayici.cagrilar[0])
+
+
+def test_T69_bos_ogeler_atilir_bos_liste_bilesen_null():
+    girdi = olustur(kaynak_paket=paket([p_ders(kod="BLM101", aciklama=None, konular=["  A ", "", "B"],
+                                               ciktilar=["  "])]),
+                    hedef=paket([p_ders(aciklama=None, konular=["A", "B"], ciktilar=["Ç"])]))
+    kodlayici = SahteKodlayici()
+    sonuc = eslestir(girdi, kodlayici=kodlayici).sonuclar[0]
+    assert kodlayici.cagrilar == [["A\nB"]]
+    assert sonuc.icerik_bilesenleri.model_dump() == {"aciklama": None, "konular": 1.0, "ciktilar": None}
+    assert sonuc.icerik_benzerligi == 1.0
+
+
+def _uc_ciftli_girdi():
+    """1: iki tarafta içerik var; 2: kaynak paket dersi yok (içerik hesaplanamaz); 3: manuel inceleme."""
+    tr = transkript([t_ders(), t_ders(kod="BLM102", ad="İleri Programlama", kredi=3)])
+    hedef = paket([p_ders(), p_ders(kod="BIL102", ad="İleri Programlama")])
+    return girdi_olustur(1, [cift(1), cift(2, "BLM102", "BIL102"), cift(3, "BLM999", "BIL999")],
+                         belgeler(tr=tr, hedef=hedef, kaynak_paket=paket([p_ders(kod="BLM101")])))
+
+
+def _uyarisiz(sonuc):
+    veri = sonuc.model_dump()
+    veri.pop("uyarilar")
+    return veri
+
+
+def _model_yok_dogrula(kodlayici, caplog):
+    """T70: çalıştırma tamamlanır; içerik hiç hesaplanmamış sayılır; diğer her şey kodlayıcısız çalıştırmayla aynı."""
+    girdi = _uc_ciftli_girdi()
+    with caplog.at_level(logging.ERROR, logger="app.agents.matching.ajan"):
+        cikti = eslestir(girdi, kodlayici=kodlayici)
+    kodlayicisiz = eslestir(girdi)
+
+    assert cikti.icerik_yontemi is None
+    birinci, ikinci, ucuncu = cikti.sonuclar
+    assert birinci.icerik_benzerligi is None and birinci.icerik_karsilastirmasi_yapildi is False
+    assert birinci.icerik_bilesenleri.model_dump() == {"aciklama": None, "konular": None, "ciktilar": None}
+    assert birinci.uyarilar == ["icerik_modeli_yok"]
+    assert ikinci.uyarilar == ["kaynak_icerik_yok"]           # T73
+    assert ucuncu.sonuc_turu == "manuel_inceleme" and ucuncu.uyarilar == []
+    # Öneri, kural, nedenler, gerekçe ve skorlar kodlayıcısız çalıştırmayla birebir aynı
+    assert [_uyarisiz(s) for s in cikti.sonuclar] == [_uyarisiz(s) for s in kodlayicisiz.sonuclar]
+    assert [s.uyarilar for s in kodlayicisiz.sonuclar] == [[], ["kaynak_icerik_yok"], []]
+
+    kayitlar = [k for k in caplog.records if k.name == "app.agents.matching.ajan" and k.levelno == logging.ERROR]
+    assert len(kayitlar) == 1 and kayitlar[0].exc_info is not None
+    # Metinler günlüğe yazılmaz
+    assert "Temel programlama kavramları" not in caplog.text and "Değişkenler" not in caplog.text
+
+
+def test_T70_kodlayici_istisna_firlatir(caplog):
+    _model_yok_dogrula(HataVerenKodlayici(), caplog)
+
+
+@pytest.mark.parametrize("uret", [
+    lambda n: [[1.0, 0.0]] * (n - 1),
+    lambda n: [[1.0, 0.0]] * (n + 1),
+    lambda n: [[1.0, 0.0]] * (n - 1) + [[1.0, 0.0, 0.0]],
+    lambda n: [[1.0, 0.0]] * (n - 1) + [[0.0, 0.0]],
+    lambda n: [[1.0, 0.0]] * (n - 1) + [[float("nan"), 1.0]],
+], ids=["eksik_vektor", "fazla_vektor", "farkli_boyut", "sifir_vektor", "nan"])
+def test_T71_kodlayici_tutarsiz_sonuc(uret, caplog):
+    _model_yok_dogrula(SonucVerenKodlayici(uret), caplog)
+
+
+def test_T72_kullanilamayan_kodlayici(caplog):
+    _model_yok_dogrula(KullanilamayanKodlayici("model kapalı"), caplog)
+
+
+def test_T73_hedef_icerigi_yoksa_icerik_modeli_yok_yazilmaz():
+    hedef = paket([p_ders(aciklama=None, konular=None, ciktilar=None)])
+    sonuc = eslestir(olustur(hedef=hedef, kaynak_paket=paket([p_ders(kod="BLM101")])),
+                     kodlayici=KullanilamayanKodlayici("model kapalı")).sonuclar[0]
+    assert sonuc.uyarilar == ["hedef_icerik_eksik"]
+
+
+def test_T74_kodlayici_verilmezse_v02_davranisi():
+    girdi = _uc_ciftli_girdi()
+    cikti = eslestir(girdi)
+    assert cikti.model_dump() == eslestir(girdi, icerik_yontemi=IcerikYok()).model_dump()
+    assert cikti.icerik_yontemi is None
+    assert all("icerik_modeli_yok" not in s.uyarilar for s in cikti.sonuclar)
+    assert all(s.icerik_benzerligi is None for s in cikti.sonuclar)
+
+
+def test_T75_kodlayici_ve_icerik_yontemi_birlikte_verilemez():
+    with pytest.raises(ValueError):
+        eslestir(olustur(), icerik_yontemi=IcerikYok(), kodlayici=SahteKodlayici())
+
+
+def test_T76_paket_importu_torch_yuklemez():
+    kod = ("import sys, app.agents.matching\n"
+           "yuklu = [m for m in ('torch', 'sentence_transformers', 'transformers', 'numpy') if m in sys.modules]\n"
+           "print(','.join(yuklu))")
+    sonuc = subprocess.run([sys.executable, "-c", kod], capture_output=True, text=True,
+                           cwd=str(Path(__file__).resolve().parents[1]), timeout=120)
+    assert sonuc.returncode == 0, sonuc.stderr
+    yuklu = [m for m in sonuc.stdout.strip().split(",") if m]
+    assert "torch" not in yuklu and "sentence_transformers" not in yuklu
+
+
+def test_T79_ayni_girdi_ayni_kodlayici_ayni_cikti():
+    def bir_calistirma():
+        kodlayici = SahteKodlayici({"A": [1.0, 0.3], "B": [0.2, 1.0], "K": [1.0, 1.0], "Ç": [2.0, 1.0]})
+        return eslestir(_iki_ciftli_girdi(), kodlayici=kodlayici).sozlesme_json()
+
+    assert bir_calistirma() == bir_calistirma()
+
+
+def test_iki_tarafi_dolu_bilesen_yoksa_kodlayici_cagrilmaz():
+    kodlayici = SahteKodlayici()
+    cikti = eslestir(olustur(), kodlayici=kodlayici)  # Kaynak paket yok
+    assert kodlayici.cagrilar == []
+    assert cikti.icerik_yontemi is None
+    assert cikti.sonuclar[0].uyarilar == ["kaynak_icerik_yok"]
+
+
+def test_manuel_incelemedeki_cift_metinleri_kodlanmaz():
+    kodlayici = SahteKodlayici()
+    eslestir(olustur(ciftler=[cift(kaynak="BLM999")], kaynak_paket=paket([p_ders(kod="BLM101")])),
+             kodlayici=kodlayici)
+    assert kodlayici.cagrilar == []
+
+
+def test_U12_yalnizca_bosluktan_olusan_icerik_bos_sayilir():
+    kaynak_paket = paket([p_ders(kod="BLM101", aciklama="   ", konular=["  ", ""], ciktilar=None)])
+    sonuc = tek_sonuc(icerik=0.9, kaynak_paket=kaynak_paket)
+    assert sonuc.uyarilar == ["kaynak_icerik_yok"]
+    assert sonuc.icerik_benzerligi is None
+
+
+def test_ret_kuralindaki_ciftin_icerigi_de_hesaplanir():
+    tr = transkript([t_ders(kredi=2)])
+    sonuc = eslestir(olustur(tr=tr, kaynak_paket=paket([p_ders(kod="BLM101")])),
+                     kodlayici=SahteKodlayici()).sonuclar[0]
+    assert sonuc.oneri == "ret" and sonuc.icerik_benzerligi == 1.0

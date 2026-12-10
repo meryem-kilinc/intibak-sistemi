@@ -79,3 +79,31 @@ def test_head_0001e_iner_ve_tekrar_head(ayar):
     assert "document_versions" not in _tablolar(url) and "documents" in _tablolar(url)
     command.upgrade(cfg, "head")
     assert "document_versions" in _tablolar(url)
+
+
+MATCHING_TABLOLARI = {"matching_runs", "matching_run_analyses", "matching_pair_results"}
+
+
+def test_head_matching_tablolarini_olusturur(ayar):
+    cfg, url = ayar
+    command.upgrade(cfg, "head")
+    assert MATCHING_TABLOLARI <= _tablolar(url)
+
+
+def test_0006dan_0004e_iner_ve_parser_verisi_korunur(ayar):
+    cfg, url = ayar
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "0004")
+    tablolar = _tablolar(url)
+    assert not MATCHING_TABLOLARI & tablolar
+    assert {"parser_analyses", "document_versions", "parser_approvals"} <= tablolar
+    command.upgrade(cfg, "head")
+    assert MATCHING_TABLOLARI <= _tablolar(url)
+
+
+def test_0006_analiz_fk_ertelenmis_ve_bilesik_fk_var(ayar):
+    cfg, url = ayar
+    command.upgrade(cfg, "head")
+    fk = inspect(create_engine(url)).get_foreign_keys("matching_pair_results")
+    bilesik = [f for f in fk if len(f["constrained_columns"]) == 2]
+    assert len(bilesik) == 2 and all(f["referred_table"] == "matching_run_analyses" for f in bilesik)

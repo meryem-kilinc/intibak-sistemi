@@ -1,8 +1,8 @@
 import enum
 from datetime import datetime
 from sqlalchemy import (
-    BigInteger, CheckConstraint, Column, DateTime, Enum, ForeignKey, Index, Integer,
-    JSON, Numeric, String, Text, Boolean, UniqueConstraint, exists,
+    BigInteger, CheckConstraint, Column, DateTime, Enum, Float, ForeignKey, ForeignKeyConstraint, Index,
+    Integer, JSON, Numeric, String, Text, Boolean, UniqueConstraint, exists,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import object_session, relationship
@@ -106,6 +106,8 @@ class Petition(Base):
     # Analizler belge sürümlerine NO ACTION ile bağlıdır; dilekçe silinirken önce analizler silinmelidir
     # (ORM bağımlılık sırası bunu sağlar, bu yüzden passive_deletes verilmez).
     parser_analizleri = relationship("ParserAnaliz", back_populates="petition", cascade="all, delete-orphan")
+    matching_calistirmalari = relationship("MatchingCalistirma", back_populates="petition",
+                                           cascade="all, delete-orphan", order_by="MatchingCalistirma.id")
 
     def __repr__(self):
         return f"<Petition id={self.id} ogrenci_id={self.ogrenci_id} durum={self.durum}>"
@@ -370,6 +372,204 @@ class ParserOnay(Base):
     )
 
     analiz = relationship("ParserAnaliz", back_populates="onaylar")
+
+
+
+# ── Matching veritabanı genişletmesi (Matching Model Taslağı v2.2) ────────────────
+
+class MatchingDurumEnum(str, enum.Enum):
+    bekliyor = "bekliyor"
+    isleniyor = "isleniyor"
+    tamamlandi = "tamamlandi"
+    basarisiz = "basarisiz"
+
+
+class MatchingRolEnum(str, enum.Enum):
+    kaynak_transkript = "kaynak_transkript"
+    kaynak_ders_paketi = "kaynak_ders_paketi"
+    hedef_ders_paketi = "hedef_ders_paketi"
+
+
+class MatchingSonucTuruEnum(str, enum.Enum):
+    degerlendirildi = "degerlendirildi"
+    manuel_inceleme = "manuel_inceleme"
+
+
+class MatchingOneriEnum(str, enum.Enum):
+    kabul = "kabul"
+    ret = "ret"
+    belirsiz = "belirsiz"
+
+
+# Matching ajanının `GirdiHataKodu` listesi (ajanın sözleşmesi; burada yalnızca değer doğrulaması için kopyalanır).
+MATCHING_GIRDI_HATA_KODLARI = ("onay_gecersiz", "sozlesme_surumu_desteklenmiyor", "hedef_paket_yok", "cift_yok")
+# Servis katmanına ait kod (J kararı): ajanın hata kodu sözleşmesi genişletilmez.
+MATCHING_SERVIS_HATA_KODLARI = ("beklenmeyen_hata",)
+MATCHING_HATA_KODLARI = MATCHING_GIRDI_HATA_KODLARI + MATCHING_SERVIS_HATA_KODLARI
+
+# Durum geçişleri (taslak §2.1.1): tamamlandi ve basarisiz terminaldir.
+MATCHING_DURUM_GECISLERI = {
+    MatchingDurumEnum.bekliyor: frozenset({MatchingDurumEnum.isleniyor}),
+    MatchingDurumEnum.isleniyor: frozenset({MatchingDurumEnum.tamamlandi, MatchingDurumEnum.basarisiz}),
+    MatchingDurumEnum.tamamlandi: frozenset(),
+    MatchingDurumEnum.basarisiz: frozenset(),
+}
+
+
+class MatchingCalistirma(Base):
+    """Dilekçe başına her Matching çalıştırması için bir satır (§2.1). Değişmezdir; geçerliliği hesaplanır."""
+    __tablename__ = "matching_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    petition_id = Column(Integer, ForeignKey("petitions.id", ondelete="CASCADE"), nullable=False)
+    durum = Column(_kisitli_enum(MatchingDurumEnum, "ck_matching_runs_durum"), nullable=False,
+                   default=MatchingDurumEnum.bekliyor)
+    hata_kodu = Column(String(50), nullable=True)
+    sozlesme_surumu = Column(String(20), nullable=False)  # Matching çıktı biçiminin sürümü ("1.0")
+    matching_surumu = Column(String(50), nullable=False)
+    ad_yontemi = Column(String(100), nullable=False)
+    icerik_yontemi = Column(String(100), nullable=True)
+    ayarlar = Column(JSON_TURU, nullable=False)
+    girdi_ciftleri = Column(JSON_TURU, nullable=False)  # D2/D7: değişmez çift kopyası
+    cikti = Column(JSON_TURU, nullable=True)
+    cikti_sha256 = Column(String(64), nullable=True)
+    baslatan_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    olusturma_tarihi = Column(DateTime, default=datetime.utcnow, nullable=False)
+    baslangic_tarihi = Column(DateTime, nullable=True)
+    bitis_tarihi = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("(cikti IS NULL) = (cikti_sha256 IS NULL)", name="ck_matching_runs_cikti_ozet_birlikte"),
+        CheckConstraint("(durum = 'tamamlandi') = (cikti IS NOT NULL)", name="ck_matching_runs_tamamlandi_cikti"),
+        CheckConstraint("(durum = 'basarisiz') = (hata_kodu IS NOT NULL)", name="ck_matching_runs_hata_kodu"),
+        CheckConstraint("cikti_sha256 IS NULL OR length(cikti_sha256) = 64", name="ck_matching_runs_sha256_uzunluk"),
+        CheckConstraint(
+            "bitis_tarihi IS NULL OR baslangic_tarihi IS NULL OR bitis_tarihi >= baslangic_tarihi",
+            name="ck_matching_runs_tarih_sirasi",
+        ),
+        Index("ix_matching_runs_petition_id_id", "petition_id", "id"),
+    )
+
+    petition = relationship("Petition", back_populates="matching_calistirmalari")
+    # passive_deletes YOK: ORM bağlantıları yükleyip siler, böylece parser_analyses'ten önce silinirler.
+    analizler = relationship("MatchingCalistirmaAnalizi", back_populates="calistirma",
+                             cascade="all, delete-orphan", order_by="MatchingCalistirmaAnalizi.id")
+    # Çift sonuçlarını veritabanı siler (CASCADE); ORM yüklemez.
+    sonuclar = relationship("MatchingCiftSonucu", back_populates="calistirma", cascade="all, delete-orphan",
+                            passive_deletes=True, order_by="MatchingCiftSonucu.id")
+
+    def __repr__(self):
+        return f"<MatchingCalistirma id={self.id} petition={self.petition_id} durum={self.durum}>"
+
+
+class MatchingCalistirmaAnalizi(Base):
+    """Çalıştırmanın kullandığı Parser analizi ve onaylanan düzeltme sürümü (§2.2). Değişmezdir."""
+    __tablename__ = "matching_run_analyses"
+
+    id = Column(Integer, primary_key=True, index=True)
+    calistirma_id = Column(Integer, ForeignKey("matching_runs.id", ondelete="CASCADE"), nullable=False)
+    # Analiz geçmişi tek başına silinemesin: CASCADE verilmez.
+    # DEFERRABLE INITIALLY DEFERRED: dilekçe silinince aynı deyimde hem parser_analyses hem matching_runs
+    # CASCADE ile gider; denetim işlem sonunda yapılır, analiz tek başına silinmeye çalışılırsa yine reddedilir.
+    analiz_id = Column(Integer, ForeignKey("parser_analyses.id", deferrable=True, initially="DEFERRED"),
+                       nullable=False)
+    rol = Column(_kisitli_enum(MatchingRolEnum, "ck_matching_run_analyses_rol"), nullable=False)
+    onaylanan_duzeltme_surumu = Column(Integer, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("calistirma_id", "analiz_id", name="uq_matching_run_analyses_analiz"),
+        UniqueConstraint("calistirma_id", "rol", name="uq_matching_run_analyses_rol"),
+        CheckConstraint("onaylanan_duzeltme_surumu >= 0", name="ck_matching_run_analyses_surum"),
+    )
+
+    calistirma = relationship("MatchingCalistirma", back_populates="analizler")
+    analiz = relationship("ParserAnaliz")
+
+
+class MatchingCiftSonucu(Base):
+    """Dilekçedeki her çift için bir sonuç satırı (§2.3). Değişmezdir; öneri nihai karar değildir."""
+    __tablename__ = "matching_pair_results"
+
+    id = Column(Integer, primary_key=True, index=True)
+    calistirma_id = Column(Integer, ForeignKey("matching_runs.id", ondelete="CASCADE"), nullable=False)
+    petition_course_id = Column(Integer, ForeignKey("petition_courses.id", ondelete="CASCADE"), nullable=False,
+                                index=True)
+    sonuc_turu = Column(_kisitli_enum(MatchingSonucTuruEnum, "ck_matching_pair_results_sonuc_turu"), nullable=False)
+    manuel_inceleme_nedeni = Column(String(50), nullable=True)
+
+    kaynak_analiz_id = Column(Integer, nullable=True)
+    kaynak_ders_sirasi = Column(Integer, nullable=True)
+    hedef_analiz_id = Column(Integer, nullable=True)
+    hedef_ders_sirasi = Column(Integer, nullable=True)
+
+    kaynak_ders_kodu = Column(String(30), nullable=True)
+    kaynak_ders_adi = Column(String(300), nullable=True)
+    hedef_ders_kodu = Column(String(30), nullable=True)
+    hedef_ders_adi = Column(String(300), nullable=True)
+
+    oneri = Column(_kisitli_enum(MatchingOneriEnum, "ck_matching_pair_results_oneri"), nullable=True)
+    uygulanan_kural = Column(String(50), nullable=True)
+    gerekce = Column(Text, nullable=True)
+
+    ad_benzerligi = Column(Float, nullable=True)
+    icerik_benzerligi = Column(Float, nullable=True)
+    icerik_aciklama = Column(Float, nullable=True)
+    icerik_konular = Column(Float, nullable=True)
+    icerik_ciktilar = Column(Float, nullable=True)
+    icerik_karsilastirmasi_yapildi = Column(Boolean, nullable=False)
+
+    kaynak_kredi = Column(Integer, nullable=True)
+    hedef_kredi = Column(Integer, nullable=True)
+    delta_k = Column(Integer, nullable=True)
+
+    belirsizlik_nedenleri = Column(JSON_TURU, nullable=False)
+    uyarilar = Column(JSON_TURU, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("calistirma_id", "petition_course_id", name="uq_matching_pair_results_cift"),
+        # Bir sonuç yalnızca kendi çalıştırmasının analizlerine bağlanabilir. NULL atıf kontrol edilmez.
+        ForeignKeyConstraint(
+            ["calistirma_id", "kaynak_analiz_id"],
+            ["matching_run_analyses.calistirma_id", "matching_run_analyses.analiz_id"],
+            ondelete="CASCADE", name="fk_matching_pair_results_kaynak_analiz"),
+        ForeignKeyConstraint(
+            ["calistirma_id", "hedef_analiz_id"],
+            ["matching_run_analyses.calistirma_id", "matching_run_analyses.analiz_id"],
+            ondelete="CASCADE", name="fk_matching_pair_results_hedef_analiz"),
+        CheckConstraint(
+            "(sonuc_turu = 'manuel_inceleme' AND manuel_inceleme_nedeni IS NOT NULL AND oneri IS NULL "
+            "AND uygulanan_kural IS NULL AND gerekce IS NULL) OR "
+            "(sonuc_turu = 'degerlendirildi' AND manuel_inceleme_nedeni IS NULL AND oneri IS NOT NULL "
+            "AND uygulanan_kural IS NOT NULL AND gerekce IS NOT NULL)",
+            name="ck_matching_pair_results_sonuc_alanlari"),
+        CheckConstraint("(kaynak_analiz_id IS NULL) = (kaynak_ders_sirasi IS NULL)",
+                        name="ck_matching_pair_results_kaynak_atif"),
+        CheckConstraint("(hedef_analiz_id IS NULL) = (hedef_ders_sirasi IS NULL)",
+                        name="ck_matching_pair_results_hedef_atif"),
+        CheckConstraint("(kaynak_ders_sirasi IS NULL OR kaynak_ders_sirasi >= 0) AND "
+                        "(hedef_ders_sirasi IS NULL OR hedef_ders_sirasi >= 0)",
+                        name="ck_matching_pair_results_ders_sirasi"),
+        CheckConstraint(
+            "(ad_benzerligi IS NULL OR (ad_benzerligi >= 0 AND ad_benzerligi <= 1)) AND "
+            "(icerik_benzerligi IS NULL OR (icerik_benzerligi >= 0 AND icerik_benzerligi <= 1)) AND "
+            "(icerik_aciklama IS NULL OR (icerik_aciklama >= 0 AND icerik_aciklama <= 1)) AND "
+            "(icerik_konular IS NULL OR (icerik_konular >= 0 AND icerik_konular <= 1)) AND "
+            "(icerik_ciktilar IS NULL OR (icerik_ciktilar >= 0 AND icerik_ciktilar <= 1))",
+            name="ck_matching_pair_results_skor_araligi"),
+        # İçerik, iki yönlü: yapıldı <=> ana benzerlik dolu; yapılmadıysa tüm içerik skorları boş.
+        CheckConstraint(
+            "(icerik_karsilastirmasi_yapildi IS TRUE AND icerik_benzerligi IS NOT NULL) OR "
+            "(icerik_karsilastirmasi_yapildi IS FALSE AND icerik_benzerligi IS NULL AND icerik_aciklama IS NULL "
+            "AND icerik_konular IS NULL AND icerik_ciktilar IS NULL)",
+            name="ck_matching_pair_results_icerik"),
+        # Kredi, iki yönlü: kredilerden biri boşsa delta_k boş; ikisi doluysa delta_k = kaynak - hedef.
+        CheckConstraint("(kaynak_kredi IS NULL OR hedef_kredi IS NULL) = (delta_k IS NULL)",
+                        name="ck_matching_pair_results_delta_k_dolu"),
+        CheckConstraint("delta_k IS NULL OR delta_k = kaynak_kredi - hedef_kredi",
+                        name="ck_matching_pair_results_delta_k_yon"),
+    )
+
+    calistirma = relationship("MatchingCalistirma", back_populates="sonuclar")
 
 
 # Değişmezlik ve petition_id tutarlılığı dinleyicileri (§4.5, §4.7). Sınıflar tanımlandıktan sonra

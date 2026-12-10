@@ -362,6 +362,14 @@ Parser testleri gerçek belge kullanmaz; test PDF'leri `tests/pdf_uretici.py` il
 - `tests/conftest.py`, uygulama yüklenmeden önce `DATABASE_URL` değerini SQLite'a yönlendirir. Bu nedenle yerel `.env` dosyasında gerçek PostgreSQL adresi tanımlı olsa bile testler PostgreSQL'e bağlanmaz ve oradaki kayıtları **değiştirmez**.
 - PostgreSQL servisinin çalışıyor olması gerekmez.
 
+#### PostgreSQL testleri (isteğe bağlı, tetikleyiciler için)
+`tests/test_postgres_tetikleyiciler.py`, PostgreSQL'e özgü davranışları (değişmezlik tetikleyicileri, regex kısıtı, JSONB, bileşik FK, gerçek işlem geri alma, migration zinciri) sınar. Test **kendi geçici veritabanını** oluşturup siler; mevcut veritabanlarına dokunmaz. Sunucuya bağlanılabilen herhangi bir veritabanı adresi verilir:
+```bash
+TEST_POSTGRES_URL=postgresql://kullanici@localhost:5432/postgres python -m pytest tests/test_postgres_tetikleyiciler.py -rs
+ZORUNLU_POSTGRES=1 TEST_POSTGRES_URL=... python -m pytest tests/test_postgres_tetikleyiciler.py   # atlanırsa BAŞARISIZ olur
+```
+`TEST_POSTGRES_URL` yoksa bu testler atlanır; sonuç raporunda "skipped" sayısı ayrıca belirtilmelidir.
+
 ---
 
 ## 📋 Test Durumu

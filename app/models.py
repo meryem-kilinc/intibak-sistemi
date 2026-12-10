@@ -125,7 +125,7 @@ class PetitionCourse(Base):
     kaynak_not = Column(String(10), nullable=True)
 
     hedef_ders_kodu = Column(String(30), nullable=False)
-    hedef_ders_adi = Column(String(200), nullable=False)
+    hedef_ders_adi = Column(String(300), nullable=False)
 
     karar = Column(Enum(KararEnum), nullable=True, default=KararEnum.bekliyor)
     gerekce = Column(Text, nullable=True)
@@ -480,6 +480,9 @@ class MatchingCalistirmaAnalizi(Base):
         UniqueConstraint("calistirma_id", "analiz_id", name="uq_matching_run_analyses_analiz"),
         UniqueConstraint("calistirma_id", "rol", name="uq_matching_run_analyses_rol"),
         CheckConstraint("onaylanan_duzeltme_surumu >= 0", name="ck_matching_run_analyses_surum"),
+        # PostgreSQL yabancı anahtar sütununa kendiliğinden indeks açmaz; parser_analyses silinirken/kontrol
+        # edilirken bu tablo taranmasın.
+        Index("ix_matching_run_analyses_analiz_id", "analiz_id"),
     )
 
     calistirma = relationship("MatchingCalistirma", back_populates="analizler")

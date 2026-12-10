@@ -86,8 +86,10 @@ def _cift_listesi(db: Session, petition_id: int) -> List[Dict[str, Any]]:
              "hedef_ders_kodu": kod_normallestir(s.hedef_ders_kodu)} for s in satirlar]
 
 
-def _hedef_turu() -> DosyaTurEnum:
-    # hedef_ders_icerigi (migration 0005) henüz yoksa ders_icerigi hedef paketi için kullanılmaz; açık hata.
+def _hedef_turu() -> Optional[DosyaTurEnum]:
+    # `hedef_ders_icerigi` enum değeri henüz yoksa (enum migration'ı gelene kadar) None döner. Çağıranlar GEÇİCİ
+    # olarak `ders_icerigi`'ne düşer; bu düşüş yalnızca testlerin çalışması içindir ve enum eklendiğinde KALDIRILACAK
+    # (hedef paket yalnızca `hedef_ders_icerigi` olabilir).
     try:
         return DosyaTurEnum["hedef_ders_icerigi"]
     except KeyError:

@@ -450,6 +450,33 @@ def test_head_downgrade_0004_head(pg_yonetici, monkeypatch):
         _sil(pg_yonetici, ad)
 
 
+def test_ders_adlari_postgresql_300(db_session):
+    """0007 sonrası petition_courses'ta kaynak ve hedef ders adı 300; 300 karakter saklanır, 301 reddedilir."""
+    uzunluklar = dict(db_session.execute(text(
+        "SELECT column_name, character_maximum_length FROM information_schema.columns "
+        "WHERE table_name='petition_courses' AND column_name IN ('kaynak_ders_adi','hedef_ders_adi')")).all())
+    assert uzunluklar == {"kaynak_ders_adi": 300, "hedef_ders_adi": 300}
+    p = hazir(db_session)["p"]
+    ek = ("INSERT INTO petition_courses (petition_id, kaynak_ders_kodu, kaynak_ders_adi, hedef_ders_kodu, "
+          "hedef_ders_adi) VALUES (:p, 'K', :a, 'H', :b)")
+    sql_basarili(db_session, ek, {"p": p.id, "a": "Ü" * 300, "b": "Ü" * 300})
+    sql_hatasi(db_session, ek, {"p": p.id, "a": "Ü" * 300, "b": "Ü" * 301})
+
+
+def test_belge_surumu_ekle_postgresql_ve_indeks(db_session):
+    from app.core import belge_servis as bs
+    h = hazir(db_session)
+    belge = db_session.query(models.Document).filter_by(petition_id=h["p"].id,
+                                                        tur=models.DosyaTurEnum.transkript).one()
+    s2 = bs.belge_surumu_ekle(db_session, belge, dosya_adi="y.pdf", dosya_yolu="p/y2.pdf", sha256="c" * 64,
+                              boyut_bayt=7, yukleyen=h["hoca"])
+    db_session.commit()
+    assert s2.surum_no == 2 and belge.dosya_yolu == "p/y2.pdf"
+    ind = {r[0] for r in db_session.execute(text("SELECT indexname FROM pg_indexes WHERE tablename='matching_run_analyses'"))}
+    assert "ix_matching_run_analyses_analiz_id" in ind
+    sql_hatasi(db_session, "UPDATE document_versions SET dosya_yolu='x' WHERE surum_no=2", mesaj="degismez kayit")
+
+
 def test_alembic_check_temiz(pg_yonetici, monkeypatch):
     ad, url = _gecici_veritabani(pg_yonetici)
     try:

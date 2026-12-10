@@ -709,3 +709,20 @@ class TestGecerlilik:
         ms.calistirmayi_basarisiz_yap(db_session, c, "beklenmeyen_hata")
         db_session.commit()
         assert c.durum == D.basarisiz
+
+
+class TestUzunAlanlar:
+    def test_300_karakterlik_ders_adlari_iki_tarafta_saklanir(self, db_session):
+        p = dilekce(db_session)
+        uzun = "Ü" * 300
+        db_session.add(PetitionCourse(petition_id=p.id, kaynak_ders_kodu="K1", kaynak_ders_adi=uzun,
+                                      hedef_ders_kodu="H1", hedef_ders_adi=uzun))
+        db_session.commit()
+        satir = db_session.query(PetitionCourse).filter_by(kaynak_ders_kodu="K1").one()
+        assert len(satir.kaynak_ders_adi) == 300 and len(satir.hedef_ders_adi) == 300
+
+    def test_duzeltmede_donem_60_karaktere_kadar(self, db_session):
+        from app.core.parser_servis import GecersizDuzeltme, _deger_dogrula
+        _deger_dogrula("donem", "D" * 60)
+        with pytest.raises(GecersizDuzeltme):
+            _deger_dogrula("donem", "D" * 61)

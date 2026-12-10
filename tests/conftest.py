@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -98,6 +98,15 @@ def db_session():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+
+    # SQLite yabancı anahtar eylemlerini (ON DELETE CASCADE / SET NULL) varsayılan olarak çalıştırmaz.
+    # Yalnızca bu test motoruna bağlanır; uygulama kodu etkilenmez.
+    @event.listens_for(engine, "connect")
+    def _yabanci_anahtarlari_ac(dbapi_baglantisi, _kayit):
+        imlec = dbapi_baglantisi.cursor()
+        imlec.execute("PRAGMA foreign_keys=ON")
+        imlec.close()
+
     Base.metadata.create_all(bind=engine)
     TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

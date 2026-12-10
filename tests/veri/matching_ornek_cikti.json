@@ -1,0 +1,192 @@
+{
+  "sozlesme_surumu": "1.0",
+  "matching_surumu": "matching-0.2.0",
+  "ad_yontemi": "kelime-jaccard-0.1",
+  "icerik_yontemi": "sabit-icerik-test",
+  "ayarlar": {
+    "genel_ad_ifadeleri": [
+      "seçmeli",
+      "seçmeli ders",
+      "mesleki seçmeli",
+      "teknik seçmeli",
+      "alan dışı seçmeli",
+      "proje",
+      "staj"
+    ],
+    "esik_yakinlik_toleransi": null,
+    "icerik_celiski_esigi": null
+  },
+  "petition_id": 1,
+  "belgeler": [
+    {
+      "analiz_id": 10,
+      "belge_id": 110,
+      "rol": "kaynak_transkript",
+      "parser_surumu": "transkript-0.2.9",
+      "sozlesme_surumu": "1.1",
+      "onay_var": true,
+      "onaylanan_duzeltme_surumu": 2,
+      "guncel_duzeltme_surumu": 2,
+      "kapatilmamis_engelleyici_uyarilar": [],
+      "ayrisma_durumu": "tamamlandi"
+    },
+    {
+      "analiz_id": 30,
+      "belge_id": 130,
+      "rol": "hedef_ders_paketi",
+      "parser_surumu": "ders-paketi-0.1.5",
+      "sozlesme_surumu": "1.1",
+      "onay_var": true,
+      "onaylanan_duzeltme_surumu": 2,
+      "guncel_duzeltme_surumu": 2,
+      "kapatilmamis_engelleyici_uyarilar": [],
+      "ayrisma_durumu": "tamamlandi"
+    },
+    {
+      "analiz_id": 20,
+      "belge_id": 120,
+      "rol": "kaynak_ders_paketi",
+      "parser_surumu": "ders-paketi-0.1.5",
+      "sozlesme_surumu": "1.1",
+      "onay_var": true,
+      "onaylanan_duzeltme_surumu": 2,
+      "guncel_duzeltme_surumu": 2,
+      "kapatilmamis_engelleyici_uyarilar": [],
+      "ayrisma_durumu": "tamamlandi"
+    }
+  ],
+  "sonuclar": [
+    {
+      "petition_course_id": 11,
+      "sonuc_turu": "degerlendirildi",
+      "manuel_inceleme_nedeni": null,
+      "kaynak_ders_ref": {
+        "analiz_id": 10,
+        "ders_sirasi": 0
+      },
+      "hedef_ders_ref": {
+        "analiz_id": 30,
+        "ders_sirasi": 0
+      },
+      "kaynak_ders_kodu": "BLM101",
+      "kaynak_ders_adi": "Programlamaya Giriş",
+      "hedef_ders_kodu": "BIL101",
+      "hedef_ders_adi": "Programlamaya Giriş",
+      "ad_benzerligi": 1.0,
+      "icerik_benzerligi": 0.8123,
+      "icerik_bilesenleri": {
+        "aciklama": 0.85,
+        "konular": 0.79,
+        "ciktilar": 0.7969
+      },
+      "icerik_karsilastirmasi_yapildi": true,
+      "kaynak_kredi": 4,
+      "hedef_kredi": 4,
+      "delta_k": 0,
+      "oneri": "kabul",
+      "uygulanan_kural": "dk_sifir_veya_arti",
+      "belirsizlik_nedenleri": [],
+      "gerekce": "Kredi farkı 0; ders adı benzerliği 1,0000 > 0,50. İçerik benzerliği 0,8123 (bilgi amaçlı).",
+      "uyarilar": []
+    },
+    {
+      "petition_course_id": 12,
+      "sonuc_turu": "degerlendirildi",
+      "manuel_inceleme_nedeni": null,
+      "kaynak_ders_ref": {
+        "analiz_id": 10,
+        "ders_sirasi": 1
+      },
+      "hedef_ders_ref": {
+        "analiz_id": 30,
+        "ders_sirasi": 1
+      },
+      "kaynak_ders_kodu": "MAT101",
+      "kaynak_ders_adi": "Matematik I",
+      "hedef_ders_kodu": "GM102",
+      "hedef_ders_adi": "Matematik II",
+      "ad_benzerligi": 1.0,
+      "icerik_benzerligi": null,
+      "icerik_bilesenleri": {
+        "aciklama": null,
+        "konular": null,
+        "ciktilar": null
+      },
+      "icerik_karsilastirmasi_yapildi": false,
+      "kaynak_kredi": 4,
+      "hedef_kredi": 4,
+      "delta_k": 0,
+      "oneri": "belirsiz",
+      "uygulanan_kural": "dk_sifir_veya_arti",
+      "belirsizlik_nedenleri": [
+        "ders_numarasi_farkli"
+      ],
+      "gerekce": "Kredi farkı 0; ders adı benzerliği 1,0000 > 0,50. Ders numaraları farklı (1 / 2); otomatik kabul önerilmez.",
+      "uyarilar": [
+        "kaynak_icerik_yok"
+      ]
+    },
+    {
+      "petition_course_id": 13,
+      "sonuc_turu": "degerlendirildi",
+      "manuel_inceleme_nedeni": null,
+      "kaynak_ders_ref": {
+        "analiz_id": 10,
+        "ders_sirasi": 2
+      },
+      "hedef_ders_ref": {
+        "analiz_id": 30,
+        "ders_sirasi": 2
+      },
+      "kaynak_ders_kodu": "FIZ101",
+      "kaynak_ders_adi": "Fizik I",
+      "hedef_ders_kodu": "GM111",
+      "hedef_ders_adi": "Fizik I",
+      "ad_benzerligi": null,
+      "icerik_benzerligi": null,
+      "icerik_bilesenleri": {
+        "aciklama": null,
+        "konular": null,
+        "ciktilar": null
+      },
+      "icerik_karsilastirmasi_yapildi": false,
+      "kaynak_kredi": 2,
+      "hedef_kredi": 4,
+      "delta_k": -2,
+      "oneri": "ret",
+      "uygulanan_kural": "dk_eksi_iki_ve_alti",
+      "belirsizlik_nedenleri": [],
+      "gerekce": "Kredi farkı −2; kaynak kredisi hedef kredisinden en az 2 düşük. Ders adı benzerliği bu kuralda kullanılmaz.",
+      "uyarilar": [
+        "kaynak_icerik_yok"
+      ]
+    },
+    {
+      "petition_course_id": 14,
+      "sonuc_turu": "manuel_inceleme",
+      "manuel_inceleme_nedeni": "kaynak_transkriptte_yok",
+      "kaynak_ders_ref": null,
+      "hedef_ders_ref": null,
+      "kaynak_ders_kodu": null,
+      "kaynak_ders_adi": null,
+      "hedef_ders_kodu": null,
+      "hedef_ders_adi": null,
+      "ad_benzerligi": null,
+      "icerik_benzerligi": null,
+      "icerik_bilesenleri": {
+        "aciklama": null,
+        "konular": null,
+        "ciktilar": null
+      },
+      "icerik_karsilastirmasi_yapildi": false,
+      "kaynak_kredi": null,
+      "hedef_kredi": null,
+      "delta_k": null,
+      "oneri": null,
+      "uygulanan_kural": null,
+      "belirsizlik_nedenleri": [],
+      "gerekce": null,
+      "uyarilar": []
+    }
+  ]
+}

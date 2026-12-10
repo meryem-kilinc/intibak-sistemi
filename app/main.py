@@ -1,11 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.database import engine
-from app import models
-
-# Tabloları oluştur (yoksa)
-models.Base.metadata.create_all(bind=engine)
+# Şema Alembic ile yönetilir (`alembic upgrade head`); uygulama tablo oluşturmaz.
 
 app = FastAPI(
     title="İntibak Sistemi API",

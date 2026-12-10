@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from app.models import Document, DosyaTurEnum, DurumEnum, Petition
+from app.models import Document, DocumentVersion, DosyaTurEnum, DurumEnum, Petition
 
 PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
+PDF_2 = b"%PDF-1.4\n% ikinci surum\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 JPG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 
@@ -28,6 +29,11 @@ def _yukle(client, yetki, dilekce_id, tur="transkript", ad="transkript.pdf", ice
 
 def _diskteki_dosyalar(dizin: Path):
     return sorted(p for p in dizin.rglob("*") if p.is_file()) if dizin.exists() else []
+
+
+def _surumler(db_session, belge_id):
+    return (db_session.query(DocumentVersion).filter_by(document_id=belge_id)
+            .order_by(DocumentVersion.surum_no).all())
 
 
 # ── Yükleme ───────────────────────────────────────────────────────────────────
@@ -73,10 +79,16 @@ def test_ders_icerigi_turu_frontend_anahtariyla_eslenir(client, yetki, dilekce_o
     ("tarama.jpg", JPG, "image/jpeg"),
     ("TARAMA.JPEG", JPG, "image/jpeg"),
 ])
-def test_resim_dosyalari_kabul_edilir(client, yetki, dilekce_olustur, ad, icerik, mime):
+def test_resim_dosyalari_reddedilir(client, yetki, dilekce_olustur, db_session, yukleme_dizini, ad, icerik, mime):
+    # Ekip kararı: yalnızca PDF (önceden JPG/PNG kabul ediliyordu; Parser yalnızca PDF okur).
     dilekce = dilekce_olustur()
 
-    assert _yukle(client, yetki, dilekce["id"], ad=ad, icerik=icerik, mime=mime).status_code == 201
+    res = _yukle(client, yetki, dilekce["id"], ad=ad, icerik=icerik, mime=mime)
+
+    assert res.status_code == 415
+    assert res.json()["detail"] == "Yalnızca PDF dosyaları yüklenebilir."
+    assert db_session.query(Document).count() == 0
+    assert _diskteki_dosyalar(yukleme_dizini) == []
 
 
 def test_token_olmadan_yukleme_401(client, yetki, dilekce_olustur, yukleme_dizini):
@@ -267,15 +279,16 @@ def test_ek_bilgi_istendi_durumunda_belge_degistirilebilir(client, yetki, dilekc
     eski_yol = db_session.get(Document, ilk["id"]).dosya_yolu
     _hoca_degerlendir(client, yetki, dilekce, "ek_bilgi", "ek_belge")
 
-    res = _yukle(client, yetki, dilekce["id"], tur="ders_icerikleri", ad="onayli_icerik.png", icerik=PNG, mime="image/png")
+    res = _yukle(client, yetki, dilekce["id"], tur="ders_icerikleri", ad="onayli_icerik.pdf", icerik=PDF_2)
 
     assert res.status_code == 200, res.text
     assert res.json()["id"] == ilk["id"]
-    assert res.json()["dosya_adi"] == "onayli_icerik.png"
+    assert res.json()["dosya_adi"] == "onayli_icerik.pdf"
     db_session.expire_all()
     kayit = db_session.get(Document, ilk["id"])
-    assert not (yukleme_dizini / eski_yol).exists()
-    assert (yukleme_dizini / kayit.dosya_yolu).read_bytes() == PNG
+    # Yeni yükleme yeni sürümdür; önceki sürümün dosyası silinmez.
+    assert (yukleme_dizini / eski_yol).read_bytes() == PDF
+    assert (yukleme_dizini / kayit.dosya_yolu).read_bytes() == PDF_2
     # Belge yüklemek dilekçenin durumunu değiştirmez
     assert db_session.get(Petition, dilekce["id"]).durum is DurumEnum.iade_edildi
 
@@ -359,7 +372,7 @@ def test_arsivlenmis_dilekceye_yukleme_reddedilir(client, yetki, dilekce_olustur
 def test_yetkili_roller_belgeleri_listeler(client, yetki, dilekce_olustur, yukleme_dizini, rol):
     dilekce = dilekce_olustur()
     _yukle(client, yetki, dilekce["id"])
-    _yukle(client, yetki, dilekce["id"], tur="ders_icerikleri", ad="icerik.png", icerik=PNG, mime="image/png")
+    _yukle(client, yetki, dilekce["id"], tur="ders_icerikleri", ad="icerik.pdf")
 
     res = client.get(f"/petitions/{dilekce['id']}/documents", headers=yetki(rol))
 
@@ -458,30 +471,34 @@ def test_yukleme_klasoru_disindaki_yol_indirilemez(client, yetki, dilekce_olustu
 
 # ── Aynı türde belgeyi değiştirme ─────────────────────────────────────────────
 
-def test_ayni_turde_belge_yuklemek_eskisini_degistirir(client, yetki, dilekce_olustur, db_session, yukleme_dizini):
+def test_ayni_turde_belge_yuklemek_yeni_surum_ekler(client, yetki, dilekce_olustur, db_session, yukleme_dizini):
+    # Önceden: yeni dosya eskisinin yerine geçer ve eski dosya silinirdi. Şimdi: yeni sürüm eklenir, eski
+    # sürümün dosyası ve kaydı saklanır, belge (ve indirme) güncel sürümü gösterir.
     dilekce = dilekce_olustur()
     ilk = _yukle(client, yetki, dilekce["id"], ad="eski.pdf").json()
     diger = _yukle(client, yetki, dilekce["id"], tur="ders_icerikleri", ad="icerik.pdf").json()
     eski_yol = db_session.get(Document, ilk["id"]).dosya_yolu
     diger_yol = db_session.get(Document, diger["id"]).dosya_yolu
 
-    res = _yukle(client, yetki, dilekce["id"], ad="yeni.png", icerik=PNG, mime="image/png")
+    res = _yukle(client, yetki, dilekce["id"], ad="yeni.pdf", icerik=PDF_2)
 
     assert res.status_code == 200, res.text
-    assert res.json()["id"] == ilk["id"]  # aynı kayıt güncellenir
-    assert res.json()["dosya_adi"] == "yeni.png"
+    assert res.json()["id"] == ilk["id"]  # aynı belge kaydı
+    assert res.json()["dosya_adi"] == "yeni.pdf"
     db_session.expire_all()
     kayit = db_session.get(Document, ilk["id"])
     assert kayit.dosya_yolu != eski_yol
     assert db_session.query(Document).filter_by(petition_id=dilekce["id"], tur=DosyaTurEnum.transkript).count() == 1
-    # Eski dosya silindi, yeni dosya ve diğer türdeki belge yerinde
-    assert not (yukleme_dizini / eski_yol).exists()
-    assert (yukleme_dizini / kayit.dosya_yolu).read_bytes() == PNG
+    # Eski sürümün dosyası, yeni sürüm ve diğer türdeki belge yerinde
+    assert (yukleme_dizini / eski_yol).read_bytes() == PDF
+    assert (yukleme_dizini / kayit.dosya_yolu).read_bytes() == PDF_2
     assert (yukleme_dizini / diger_yol).read_bytes() == PDF
-    assert len(_diskteki_dosyalar(yukleme_dizini)) == 2
+    assert len(_diskteki_dosyalar(yukleme_dizini)) == 3
+    assert [(s.surum_no, s.dosya_yolu) for s in _surumler(db_session, ilk["id"])] == [
+        (1, eski_yol), (2, kayit.dosya_yolu)]
     indirilen = client.get(res.json()["indirme_url"], headers=yetki("hoca"))
-    assert indirilen.content == PNG
-    assert indirilen.headers["content-type"] == "image/png"
+    assert indirilen.content == PDF_2
+    assert indirilen.headers["content-type"] == "application/pdf"
 
 
 def test_gecersiz_yeni_dosya_eski_belgeyi_bozmaz(client, yetki, dilekce_olustur, db_session, yukleme_dizini):
@@ -572,12 +589,13 @@ def test_degistirmede_commit_hatasi_eski_dosyayi_korur(client, yetki, dilekce_ol
     with monkeypatch.context() as m:
         m.setattr(db_session, "commit", _bozuk_commit)
         res = client.post(f"/petitions/{dilekce['id']}/documents", data={"tur": "transkript"},
-                          files={"dosya": ("yeni.png", PNG, "image/png")}, headers=yetki_basligi)
+                          files={"dosya": ("yeni.pdf", PDF_2, "application/pdf")}, headers=yetki_basligi)
 
     assert res.status_code == 500
     db_session.expire_all()
     kayit = db_session.get(Document, ilk["id"])
     assert (kayit.dosya_adi, kayit.dosya_yolu) == ("transkript.pdf", eski_yol)
+    assert [s.surum_no for s in _surumler(db_session, ilk["id"])] == [1]  # yarım sürüm kaydı kalmaz
     # Eski dosya silinmedi, yarım kalan yeni dosya temizlendi
     assert _diskteki_dosyalar(yukleme_dizini) == [yukleme_dizini / eski_yol]
     assert client.get(ilk["indirme_url"], headers=yetki("hoca")).content == PDF
@@ -628,3 +646,117 @@ def test_calisma_klasoru_degisse_de_yukleme_ve_indirme_ayni_klasoru_kullanir(
 
     assert (yukleme_dizini / kayit.dosya_yolu).read_bytes() == PDF
     assert client.get(belge["indirme_url"], headers=yetki("hoca")).content == PDF
+
+
+# ── Belge sürümleri (document_versions) ───────────────────────────────────────
+import hashlib  # noqa: E402
+
+from app.core import belge_servis  # noqa: E402
+from app.models import User  # noqa: E402
+
+
+def test_ilk_yukleme_surum_1_kaydi_olusturur(client, yetki, dilekce_olustur, db_session):
+    dilekce = dilekce_olustur()
+
+    belge = _yukle(client, yetki, dilekce["id"]).json()
+
+    ogrenci = db_session.query(User).filter_by(email="ogrenci@ksu.edu.tr").one()
+    kayit = db_session.get(Document, belge["id"])
+    [surum] = _surumler(db_session, belge["id"])
+    assert (surum.surum_no, surum.dosya_adi, surum.dosya_yolu) == (1, "transkript.pdf", kayit.dosya_yolu)
+    assert surum.sha256 == hashlib.sha256(PDF).hexdigest()
+    assert surum.boyut_bayt == len(PDF)
+    assert surum.yukleyen_id == ogrenci.id
+    assert kayit.yuklenme_tarihi == surum.yuklenme_tarihi
+
+
+def test_her_yukleme_kendi_ozetiyle_yeni_surum_olur(client, yetki, dilekce_olustur, db_session, yukleme_dizini):
+    dilekce = dilekce_olustur()
+    belge = _yukle(client, yetki, dilekce["id"]).json()
+    _yukle(client, yetki, dilekce["id"], icerik=PDF_2)
+    _yukle(client, yetki, dilekce["id"])  # aynı içerik yeniden yüklense de yeni sürümdür
+
+    surumler = _surumler(db_session, belge["id"])
+    assert [s.surum_no for s in surumler] == [1, 2, 3]
+    assert [s.sha256 for s in surumler] == [hashlib.sha256(x).hexdigest() for x in (PDF, PDF_2, PDF)]
+    assert len({s.dosya_yolu for s in surumler}) == 3
+    assert all((yukleme_dizini / s.dosya_yolu).is_file() for s in surumler)
+    db_session.expire_all()
+    assert db_session.get(Document, belge["id"]).dosya_yolu == surumler[-1].dosya_yolu
+
+
+def test_onceden_yuklenmis_resim_dogru_turle_indirilir(client, yetki, dilekce_olustur, db_session, yukleme_dizini):
+    # JPG/PNG artık yüklenemez, ama eski kayıtların dosyaları silinmez ve indirilebilir kalır.
+    dilekce = dilekce_olustur()
+    yol = f"petitions/{dilekce['id']}/eski_tarama.png"
+    (yukleme_dizini / yol).parent.mkdir(parents=True, exist_ok=True)
+    (yukleme_dizini / yol).write_bytes(PNG)
+    belge = Document(petition_id=dilekce["id"], tur=DosyaTurEnum.transkript, dosya_adi="tarama.png", dosya_yolu=yol)
+    db_session.add(belge)
+    db_session.commit()
+
+    res = client.get(f"/petitions/{dilekce['id']}/documents/{belge.id}/download", headers=yetki("hoca"))
+
+    assert res.status_code == 200
+    assert res.content == PNG
+    assert res.headers["content-type"] == "image/png"
+
+
+def _cakisan_surum_ekle(monkeypatch, cakisma_sayisi):
+    """belge_surumu_ekle ilk `cakisma_sayisi` çağrıda sürüm çakışması verir, sonra gerçek fonksiyonu çağırır."""
+    gercek = belge_servis.belge_surumu_ekle
+    cagrilar = []
+
+    def sahte(*args, **kwargs):
+        cagrilar.append(1)
+        if len(cagrilar) <= cakisma_sayisi:
+            raise belge_servis.BelgeSurumuCakismasi("test: sürüm numarası alındı")
+        return gercek(*args, **kwargs)
+
+    monkeypatch.setattr(belge_servis, "belge_surumu_ekle", sahte)
+    return cagrilar
+
+
+def test_surum_cakismasinda_bir_kez_yeniden_denenir(client, yetki, dilekce_olustur, db_session, monkeypatch):
+    dilekce = dilekce_olustur()
+    cagrilar = _cakisan_surum_ekle(monkeypatch, cakisma_sayisi=1)
+
+    res = _yukle(client, yetki, dilekce["id"])
+
+    assert res.status_code == 201, res.text
+    assert len(cagrilar) == 2
+    assert [s.surum_no for s in _surumler(db_session, res.json()["id"])] == [1]
+
+
+def test_yeni_belgede_surum_cakismasi_surerse_409_ve_dosya_temizlenir(
+    client, yetki, dilekce_olustur, db_session, yukleme_dizini, monkeypatch
+):
+    dilekce = dilekce_olustur()
+    cagrilar = _cakisan_surum_ekle(monkeypatch, cakisma_sayisi=2)
+
+    res = _yukle(client, yetki, dilekce["id"])
+
+    assert res.status_code == 409
+    assert "eşzamanlı" in res.json()["detail"]
+    assert len(cagrilar) == 2  # bir kez yeniden denendi, üçüncü deneme yok
+    assert db_session.query(Document).count() == 0
+    assert db_session.query(DocumentVersion).count() == 0
+    assert _diskteki_dosyalar(yukleme_dizini) == []
+
+
+def test_degistirmede_surum_cakismasi_surerse_409_ve_eski_surum_korunur(
+    client, yetki, dilekce_olustur, db_session, yukleme_dizini, monkeypatch
+):
+    dilekce = dilekce_olustur()
+    ilk = _yukle(client, yetki, dilekce["id"]).json()
+    eski_yol = db_session.get(Document, ilk["id"]).dosya_yolu
+    _cakisan_surum_ekle(monkeypatch, cakisma_sayisi=2)
+
+    res = _yukle(client, yetki, dilekce["id"], ad="yeni.pdf", icerik=PDF_2)
+
+    assert res.status_code == 409
+    db_session.expire_all()
+    assert (db_session.get(Document, ilk["id"]).dosya_adi, db_session.get(Document, ilk["id"]).dosya_yolu) == (
+        "transkript.pdf", eski_yol)
+    assert [s.surum_no for s in _surumler(db_session, ilk["id"])] == [1]
+    assert _diskteki_dosyalar(yukleme_dizini) == [yukleme_dizini / eski_yol]

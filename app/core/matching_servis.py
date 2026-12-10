@@ -10,9 +10,9 @@ Hata aşamaları:
   2. Kayıt açıldıktan sonra: `calistirmayi_basarisiz_yap` ile `basarisiz` + hata kodu (ajanın GirdiHataKodu
      değerleri veya servise ait `beklenmeyen_hata`; teknik ayrıntı günlüğe yazılır, veritabanına değil).
 
-Beklenen `cikti` biçimi (varsayım, sözleşme belgesiyle doğrulanmalı): sözlük; `cikti["sonuclar"]` her dilekçe
-çifti için bir sözlük, anahtarlar `matching_pair_results` sütun adlarıdır (`kaynak_analiz_id` yerine
-`kaynak_analiz_rolu` kullanılabilir değil; analiz numarası doğrudan verilir).
+Beklenen `cikti` biçimi: Matching sözleşmesi §5 (`MatchingCiktisi.sozlesme_json()`): `cikti["sonuclar"]` her dilekçe
+çifti için bir `CiftSonucu` sözlüğü. İç içe `kaynak_ders_ref`, `hedef_ders_ref`, `icerik_bilesenleri` alanları
+`matching_pair_results` sütunlarına düzleştirilir (§6.4); `cikti` sütununa ve `cikti_sha256`'ya orijinal biçim girer.
 """
 
 import logging
@@ -156,11 +156,31 @@ def _hata(mesaj: str):
     return CalistirmaTamamlanamaz(mesaj)
 
 
+def _satiri_duzlestir(satir: dict) -> dict:
+    """Matching sözleşmesi §5 (CiftSonucu) iç içe alanlarını `matching_pair_results` sütunlarına çevirir.
+
+    Orijinal `cikti` DEĞİŞTİRİLMEZ (cikti_sha256 ona göre hesaplanır); kopya döner. Ref'ler manuel incelemede
+    null gelebilir, bu durumda sütunlar NULL yazılır. Zaten düz gelen alanlar olduğu gibi kabul edilir.
+    """
+    s = dict(satir)
+    for ad, (analiz, sira) in (("kaynak_ders_ref", ("kaynak_analiz_id", "kaynak_ders_sirasi")),
+                               ("hedef_ders_ref", ("hedef_analiz_id", "hedef_ders_sirasi"))):
+        if ad in s:
+            ref = s.pop(ad) or {}
+            s[analiz], s[sira] = ref.get("analiz_id"), ref.get("ders_sirasi")
+    if "icerik_bilesenleri" in s:
+        b = s.pop("icerik_bilesenleri") or {}
+        s["icerik_aciklama"], s["icerik_konular"], s["icerik_ciktilar"] = (
+            b.get("aciklama"), b.get("konular"), b.get("ciktilar"))
+    return s
+
+
 def _satirlari_dogrula_ve_kur(db: Session, c: MatchingCalistirma, cikti: dict,
                               rol_analiz: Dict[MatchingRolEnum, ParserAnaliz]) -> List[MatchingCiftSonucu]:
     ham = cikti.get("sonuclar") if isinstance(cikti, dict) else None
-    if not isinstance(ham, list):
-        raise _hata("cikti['sonuclar'] liste olmalı.")
+    if not isinstance(ham, list) or not all(isinstance(x, dict) for x in ham):
+        raise _hata("cikti['sonuclar'] sözlük listesi olmalı.")
+    ham = [_satiri_duzlestir(x) for x in ham]
     girdi = {g["petition_course_id"]: g for g in c.girdi_ciftleri}
     gelen_idler = [s.get("petition_course_id") for s in ham]
     if len(set(gelen_idler)) != len(gelen_idler) or set(gelen_idler) != set(girdi):

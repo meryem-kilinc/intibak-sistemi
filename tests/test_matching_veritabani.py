@@ -305,6 +305,54 @@ class TestTamamlama:
         with pytest.raises(ms.GecersizDurumGecisi):
             ms.calistirmayi_tamamla(db_session, c, cikti(h, c), analizler(h))
 
+    @staticmethod
+    def _ic_ice(satir):
+        s = dict(satir)
+        s["kaynak_ders_ref"] = {"analiz_id": s.pop("kaynak_analiz_id"), "ders_sirasi": s.pop("kaynak_ders_sirasi")}
+        s["hedef_ders_ref"] = {"analiz_id": s.pop("hedef_analiz_id"), "ders_sirasi": s.pop("hedef_ders_sirasi")}
+        s["icerik_bilesenleri"] = {"aciklama": s.pop("icerik_aciklama"), "konular": s.pop("icerik_konular"),
+                                   "ciktilar": s.pop("icerik_ciktilar")}
+        return s
+
+    def test_ic_ice_sozlesme_ciktisi_duzlestirilir(self, db_session):
+        h = hazir(db_session)
+        c = calistirma(db_session, h)
+        girdi = cikti(h, c)
+        girdi["sonuclar"] = [self._ic_ice(x) for x in girdi["sonuclar"]]
+        kopya = __import__("copy").deepcopy(girdi)
+        tamamla(db_session, h, c, girdi)
+        assert girdi == kopya  # çağıranın sözlüğü değişmedi
+        assert c.cikti == kopya and c.cikti_sha256 == cikti_ozeti(kopya)  # orijinal (iç içe) biçim saklandı
+        s = db_session.query(MatchingCiftSonucu).order_by(MatchingCiftSonucu.id).first()
+        assert (s.kaynak_analiz_id, s.kaynak_ders_sirasi) == (h["kaynak"].id, 0)
+        assert (s.hedef_analiz_id, s.hedef_ders_sirasi) == (h["hedef"].id, 0)
+        assert (s.icerik_aciklama, s.icerik_konular, s.icerik_ciktilar) == (0.7, None, 0.5)
+
+    def test_ic_ice_manuel_inceleme_null_ref(self, db_session):
+        h = hazir(db_session)
+        c = calistirma(db_session, h)
+        girdi = cikti(h, c)
+        for x in girdi["sonuclar"]:
+            x.update(sonuc_turu="manuel_inceleme", manuel_inceleme_nedeni="kod_eslesmedi", oneri=None,
+                     uygulanan_kural=None, gerekce=None, kaynak_analiz_id=None, kaynak_ders_sirasi=None,
+                     hedef_analiz_id=None, hedef_ders_sirasi=None, icerik_karsilastirmasi_yapildi=False,
+                     icerik_benzerligi=None, icerik_aciklama=None, icerik_konular=None, icerik_ciktilar=None)
+        girdi["sonuclar"] = [self._ic_ice(x) for x in girdi["sonuclar"]]
+        girdi["sonuclar"][0]["kaynak_ders_ref"] = None
+        girdi["sonuclar"][0]["icerik_bilesenleri"] = None
+        tamamla(db_session, h, c, girdi)
+        assert c.durum == D.tamamlandi
+
+    def test_ic_ice_yanlis_role_bagli_ref(self, db_session):
+        h = hazir(db_session)
+        c = calistirma(db_session, h)
+        girdi = cikti(h, c)
+        girdi["sonuclar"] = [self._ic_ice(x) for x in girdi["sonuclar"]]
+        girdi["sonuclar"][0]["kaynak_ders_ref"]["analiz_id"] = h["hedef"].id
+        with pytest.raises(ms.CalistirmaTamamlanamaz):
+            ms.calistirmayi_tamamla(db_session, c, girdi, analizler(h))
+        self._hicbir_sey_yazilmadi(db_session, c)
+
     def test_manuel_inceleme_satiri(self, db_session):
         h = hazir(db_session)
         c = calistirma(db_session, h)

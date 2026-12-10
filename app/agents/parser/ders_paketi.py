@@ -22,17 +22,25 @@ Bir PDF'te birden fazla ders bulunabilir.
 6. Katalog biçimi (0.2.0): "BİL101 - Programlamaya Giriş (3–2–4–3)" başlığının sonundaki
    "(T–U–K–AKTS)" parantezi addan ayrılır; K yalnızca K = T + U/2 ile tutarlıysa yerel kredi, son değer
    AKTS sayılır (tutarsızsa sıra farklı olabilir; kredi ve AKTS tahmin edilmez). Parantez başlığın
-   altındaki satıra kaymışsa o satırdan okunur. Başlıktan sonraki başlıksız paragraf, durdurucu başlığa
-   ("Kaynaklar" ...) kadar örtük açıklamadır; yalnızca açık bir açıklama veya amaç bölümü yoksa kullanılır.
+   altındaki satıra kaymışsa o satırdan okunur; o satırda adın devamı da varsa ("UYGULAMALARI (3–0–3–6)")
+   ad birleştirilir. Başlıktan sonraki başlıksız paragraf, durdurucu başlığa ("Kaynaklar" ...) kadar örtük
+   açıklamadır; yalnızca açık bir açıklama veya amaç bölümü yoksa kullanılır.
+7. Sayfa üst/alt bilgisi: En az 3 sayfalı belgede sayfaların en az %80'inde aynen tekrar eden düz metin
+   satırı (bölüm başlığı, etiketli alan veya ders başlığı değilse) hiçbir alana alınmaz. E-imza satırları
+   ("Bu belge, güvenli elektronik imza ile imzalanmıştır", "Evrak sorgulaması ...", "Mevcut Elektronik
+   İmzalar", "... ) 28.07.2026 12:19" imzacı satırı) sayfa sayısından bağımsız atlanır. Atlanan satır açık
+   bölümü bitirmez; sayfa sonuna taşan açıklama sonraki sayfada devam eder.
 
 Bulunamayan alanlar null kalır (listeler boş liste değil null). Her alanın kanıtı sayfa bazında
 `alan_kanitlari` içinde tutulur; bir bölüm birden fazla sayfaya yayılırsa her sayfa için ayrı kanıt bulunur.
 """
 
 import logging
+import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from pydantic import ValidationError
 
@@ -112,8 +120,15 @@ _AYRAC = r"\s*[-–—+]\s*"
 _TUKA = (rf"\(\s*(?P<t>\d{{1,2}}){_AYRAC}(?P<u>\d{{1,2}}){_AYRAC}(?P<k>\d{{1,2}}){_AYRAC}"
          r"(?P<akts>\d{1,2}(?:[.,]\d{1,2})?)\s*\)")
 _BASLIK_TUKA = re.compile(rf"^(?P<ad>.*?)\s*{_TUKA}$")
-_YALNIZ_TUKA = re.compile(rf"^{_TUKA}$")
 _ORTULU_ACIKLAMA = "ortulu_aciklama"
+# Sayfa üst/alt bilgisi: tekrar eşikleri ve e-imza satırları (sadeleştirilmiş metin üzerinde).
+_TEKRAR_EN_AZ_SAYFA = 3
+_TEKRAR_ORANI = 0.8
+_EIMZA_SATIRI = re.compile(
+    r"^(?:bu belge,? guvenli elektronik imza ile imzalanmistir|evrak sorgulamasi\b|mevcut elektronik imzalar$)"
+    r"|turkiye\.gov\.tr/ebd"
+    r"|\)\s*\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}$"  # İmzacı satırı: "Unvan Ad (Birim - Görev) 28.07.2026 12:19"
+)
 
 
 @dataclass
@@ -196,12 +211,38 @@ def _sayfa_kanitlari(satirlar: List[Tuple[int, str]]) -> Optional[List[Kanit]]:
     return kanitlar or None
 
 
+def _korunan_satir(metin: str) -> bool:
+    """Tekrar etse de üst/alt bilgi sayılmayan satır: bölüm başlığı, etiketli alan veya ders başlığı."""
+    return bool(_baslik_coz(metin) or _etiketleri_coz(metin) or _BASLIKLI_DERS.match(metin)
+                or _BASLIK_TUKA.match(metin))
+
+
+def _tekrarlayan_satirlar(icerik: PdfIcerigi) -> Set[str]:
+    """Sayfaların çoğunda aynen tekrar eden düz metin satırları (sadeleştirilmiş): sayfa üst/alt bilgisi."""
+    sayfa_sayisi = len(icerik.sayfalar)
+    if sayfa_sayisi < _TEKRAR_EN_AZ_SAYFA:
+        return set()
+    sayac: Counter = Counter()
+    ornek: Dict[str, str] = {}
+    for sayfa in icerik.sayfalar:
+        sayfadakiler = {}
+        for oge in sayfa.ogeler:
+            if not oge.tablo_satiri:
+                sayfadakiler.setdefault(ortak.sadelestir(oge.metin), oge.metin)
+        sayac.update(sayfadakiler.keys())  # Sayfa başına bir kez sayılır
+        for sade, metin in sayfadakiler.items():
+            ornek.setdefault(sade, metin)
+    esik = max(_TEKRAR_EN_AZ_SAYFA, math.ceil(sayfa_sayisi * _TEKRAR_ORANI))
+    return {sade for sade, adet in sayac.items() if adet >= esik and not _korunan_satir(ornek[sade])}
+
+
 class _Ayristirici:
     def __init__(self, icerik: PdfIcerigi):
         self.icerik = icerik
         self.dersler: List[_Ders] = []
         self.ders = _Ders()
         self.bolum: Optional[_Bolum] = None
+        self.ust_alt_bilgi: Set[str] = set()
 
     def _bolumu_kapat(self):
         if self.bolum and self.bolum.satirlar:
@@ -272,16 +313,24 @@ class _Ayristirici:
     def _oge_isle(self, oge: Oge):
         metin = oge.metin
         sade = ortak.sadelestir(metin)
+        # Sayfa numarası, sayfa üst/alt bilgisi ve e-imza satırı atlanır; açık bölüm kapanmaz.
         # Kişisel veri içeren satır (etiketle başlayan, güçlü etiket veya kişisel değer içeren) hiçbir alana alınmaz.
-        if _SAYFA_NUMARASI.match(sade) or ortak.kisisel_veri_iceriyor(metin, ad_etiketi=False):
+        if (_SAYFA_NUMARASI.match(sade) or sade in self.ust_alt_bilgi or _EIMZA_SATIRI.search(sade)
+                or ortak.kisisel_veri_iceriyor(metin, ad_etiketi=False)):
             return
 
-        # Alt satıra kaymış parantez yalnızca parantezsiz katalog başlığının hemen ardından kabul edilir.
+        # Alt satıra kaymış parantez yalnızca parantezsiz katalog başlığının hemen ardından kabul edilir;
+        # parantezden önce adın devamı varsa ("UYGULAMALARI (3–0–3–6)") ada eklenir.
         tuka_bekleniyor, self.ders.tuka_bekleniyor = self.ders.tuka_bekleniyor, False
         if tuka_bekleniyor:
-            yalniz = _YALNIZ_TUKA.match(metin)
-            if yalniz:
-                self._tuka_isle(oge, yalniz)
+            devam = _BASLIK_TUKA.match(metin)
+            # "BLM102 - VERİ YAPILARI (3–0–3–4)" adın devamı değil, yeni dersin başlığıdır.
+            if devam and len(metin) <= 120 and not _BASLIKLI_DERS.match(metin):
+                ek = devam.group("ad").strip(" -–")
+                if ek:
+                    self.ders.degerler["ders_adi"] = ortak.normallestir(f"{self.ders.degerler['ders_adi']} {ek}")
+                    self.ders.kanit_ekle("ders_adi", oge)
+                self._tuka_isle(oge, devam)
                 return
 
         etiketler = _etiketleri_coz(metin)
@@ -419,6 +468,7 @@ class _Ayristirici:
             alan == "kod" for oge in ogeler for alan, _ in _etiketleri_coz(oge.metin)
         )
         kurum, kurum_kaniti, bolum, bolum_kaniti = ortak.kurum_ve_bolum_bul(ortak.baslik_satirlari(ogeler))
+        self.ust_alt_bilgi = _tekrarlayan_satirlar(self.icerik)
         for oge in ogeler:
             self._oge_isle(oge)
         self._yeni_ders()

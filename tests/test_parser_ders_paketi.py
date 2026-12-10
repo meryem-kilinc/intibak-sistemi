@@ -395,3 +395,90 @@ def test_etiketli_pakette_kredi_etiketi_degismez_ve_ad_parantezi_ayrilmaz(tmp_pa
     satirlar = [("Dersin Adı: Programlamaya Giriş (3–2–4–3)" if s.startswith("Dersin Adı") else s) for s in TAM_DERS]
     ders = _tek_sayfa(tmp_path, BASLIK + satirlar).dersler[0]
     assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == ("Programlamaya Giriş (3–2–4–3)", 4, 6.0)
+
+
+# ── Katalog başlığının devamı alt satırda + sayfa üst/alt bilgisi (e-imza) ──
+
+def _sayfalar(tmp_path, sayfa_satirlari, alt_bilgi=()):
+    """Her sayfa için (üstten satırlar) yazar; alt_bilgi her sayfanın en altına eklenir."""
+    sayfalar = []
+    for satirlar in sayfa_satirlari:
+        s = Sayfa()
+        s.satirlar(50, 800, satirlar)
+        s.satirlar(50, 60, list(alt_bilgi))
+        sayfalar.append(s)
+    return _ayristir(pdf_yaz(tmp_path / "paket.pdf", sayfalar))
+
+
+def test_katalog_basligin_devami_ve_parantez_alt_satirda(tmp_path):
+    ders = _tek_sayfa(tmp_path, BASLIK + [
+        "BLM404 - AKILLI AĞLAR, SDN, NETWORK PROGRAMLAMA VE YAPAY ZEKA",
+        "UYGULAMALARI ULAK HABERLEŞME (3–0–3–6)",
+        "Yazılım tanımlı ağlar.", "Kaynaklar: Örnek Kaynak."]).dersler[0]
+    assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == (
+        "AKILLI AĞLAR, SDN, NETWORK PROGRAMLAMA VE YAPAY ZEKA UYGULAMALARI ULAK HABERLEŞME", 3, 6.0)
+    assert ders.ders_aciklamasi == "Yazılım tanımlı ağlar."
+    assert [k.metin for k in ders.alan_kanitlari.ders_adi] == [
+        "BLM404 - AKILLI AĞLAR, SDN, NETWORK PROGRAMLAMA VE YAPAY ZEKA", "UYGULAMALARI ULAK HABERLEŞME (3–0–3–6)"]
+    assert ders.alan_kanitlari.yerel_kredi[0].metin == "UYGULAMALARI ULAK HABERLEŞME (3–0–3–6)"
+
+
+def test_katalog_basligin_devaminda_tutarsiz_parantez_ad_birlesir_kredi_tahmin_edilmez(tmp_path):
+    ders = _tek_sayfa(tmp_path, BASLIK + ["BLM404 - AKILLI AĞLAR", "VE UYGULAMALARI (3–0–6–4)", "Ağlar."]).dersler[0]
+    assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == ("AKILLI AĞLAR VE UYGULAMALARI", None, None)
+
+
+def test_katalog_alt_satirdaki_ders_basligi_onceki_derse_birlestirilmez(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + [
+        "BLM101 - PROGRAMLAMAYA GİRİŞ", "BLM102 - VERİ YAPILARI (3–0–3–4)", "Listeler ve ağaçlar."])
+    assert [(d.ders_kodu, d.ders_adi, d.yerel_kredi) for d in cikti.dersler] == [
+        ("BLM101", "PROGRAMLAMAYA GİRİŞ", None), ("BLM102", "VERİ YAPILARI", 3)]
+
+
+EIMZA_UST = ["Bu belge, güvenli elektronik imza ile imzalanmıştır.",
+             "Evrak sorgulaması https://turkiye.gov.tr/ebd?eK=1&eD=ORNEK&eS=1 adresinden yapılabilir."]
+EIMZA_ALT = ["Mevcut Elektronik İmzalar",
+             "Prof. Dr. DENEME KİŞİ (Örnek Bölüm Başkanlığı - Bölüm Başkanı) 01.01.2026 10:00"]
+
+
+def test_e_imza_satirlari_sayfaya_tasan_aciklamaya_karismaz(tmp_path):
+    cikti = _sayfalar(tmp_path, [
+        EIMZA_UST + BASLIK + ["BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)", "Algoritma kavramı ve"],
+        EIMZA_UST + ["temel programlama yapıları.", "Kaynaklar: Örnek Kitap.",
+                     "BLM103 - MATEMATİK I (4–0–4–8)", "Limit ve türev."],
+        EIMZA_UST + ["BLM105 - FİZİK I (3–0–3–5)", "Kuvvet ve hareket.", "Kaynaklar: Örnek Kitap."],
+    ], alt_bilgi=EIMZA_ALT)
+
+    assert [(d.ders_kodu, d.ders_aciklamasi) for d in cikti.dersler] == [
+        ("BLM101", "Algoritma kavramı ve temel programlama yapıları."),
+        ("BLM103", "Limit ve türev."), ("BLM105", "Kuvvet ve hareket.")]
+    assert [k.sayfa for k in cikti.dersler[0].alan_kanitlari.ders_aciklamasi] == [1, 2]
+    json_metni = str(cikti.sozlesme_json())
+    for parca in ("elektronik imza", "turkiye.gov.tr", "DENEME", "Mevcut Elektronik"):
+        assert parca not in json_metni
+
+
+def test_e_imza_satirlari_tek_sayfali_belgede_de_atlanir(tmp_path):
+    ders = _tek_sayfa(tmp_path, BASLIK + ["BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)", "Algoritma kavramı ve"]
+                      + EIMZA_ALT + EIMZA_UST + ["temel programlama yapıları.", "Kaynaklar: Örnek Kitap."]).dersler[0]
+    assert ders.ders_aciklamasi == "Algoritma kavramı ve temel programlama yapıları."
+
+
+def test_tekrarlayan_alt_bilgi_atlanir_baslik_ve_etiketler_korunur(tmp_path):
+    # "Dersin İçeriği" başlığı ve "Kredi: 3" etiketi her sayfada tekrar eder ama üst/alt bilgi sayılmaz.
+    sayfalar = [(BASLIK if i == 1 else []) + [
+        f"Ders Kodu: BLM10{i}", f"Dersin Adı: Ders {i}", "Kredi: 3", "Dersin İçeriği", f"İçerik {i}."]
+        for i in (1, 2, 3)]
+    cikti = _sayfalar(tmp_path, sayfalar, alt_bilgi=["Örnek Meslek Yüksekokulu Ders Bilgi Paketi"])
+
+    assert [(d.ders_kodu, d.yerel_kredi, d.ders_aciklamasi) for d in cikti.dersler] == [
+        ("BLM101", 3, "İçerik 1."), ("BLM102", 3, "İçerik 2."), ("BLM103", 3, "İçerik 3.")]
+
+
+def test_iki_sayfali_belgede_tekrar_kurali_uygulanmaz(tmp_path):
+    # Tekrar kuralı en az 3 sayfada devreye girer; 2 sayfada aynı satır bir içerik satırı olabilir.
+    cikti = _sayfalar(tmp_path, [
+        BASLIK + ["BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)", "Algoritmalar."],
+        ["BLM103 - MATEMATİK I (4–0–4–8)", "Limit ve türev."],
+    ], alt_bilgi=["Ortak satır."])
+    assert [d.ders_aciklamasi for d in cikti.dersler] == ["Algoritmalar. Ortak satır.", "Limit ve türev. Ortak satır."]

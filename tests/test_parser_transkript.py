@@ -1492,3 +1492,43 @@ def test_g57_seviye_ve_kod_tanimi():
     assert UyariKodu("ders_satiri_atlandi") == UyariKodu.ders_satiri_atlandi
     assert uyari_seviyesi("ders_satiri_atlandi") == UyariSeviyesi.eksik
     assert uyari_seviyesi("kredi_sutunu_belirsiz") == UyariSeviyesi.eksik
+
+
+# ── P3: transkript olarak verilen başka tür belge (ör. ders kataloğu) ─────────
+KATALOG_SATIRLARI = ["1. YARIYIL", "BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)", "Algoritma kavramı.",
+                     "BLM103 - MATEMATİK I (4–0–4–8)", "Limit ve türev."]
+NOTSUZ_TABLO = ["2023-2024 Güz", "Kod Ad AKTS Kredi Not", "BLM101 Programlama 5 4", "BLM102 Veri 5 3"]
+
+
+def _p3(tmp_path, satirlar):
+    sayfa = Sayfa()
+    sayfa.satirlar(50, 800, BASLIK + satirlar)
+    return _ayristir(pdf_yaz(tmp_path / "t.pdf", [sayfa]))
+
+
+def test_p3_hata_kodu_tanimli():
+    assert HataKodu("belge_turu_uyumsuz") == HataKodu.belge_turu_uyumsuz
+
+
+@pytest.mark.parametrize("satirlar", [KATALOG_SATIRLARI, NOTSUZ_TABLO], ids=["ders_katalogu", "notsuz_tablo"])
+def test_p3_hic_not_ve_agno_yoksa_belge_turu_uyumsuz(tmp_path, satirlar):
+    cikti = _p3(tmp_path, satirlar)
+    assert cikti.ayrisma_durumu == AyrismaDurumu.basarisiz
+    assert cikti.hata_kodu == HataKodu.belge_turu_uyumsuz
+    assert cikti.dersler == [] and cikti.uyarilar == []
+
+
+@pytest.mark.parametrize("satirlar", [KATALOG_SATIRLARI, NOTSUZ_TABLO], ids=["ders_katalogu", "notsuz_tablo"])
+def test_p3_agno_satiri_varsa_notsuz_belge_kismi_kalir(tmp_path, satirlar):
+    # Notları okunamayan ama AGNO satırı olan belge transkripttir: hoca notları düzeltebilsin diye kısmi kalır.
+    cikti = _p3(tmp_path, satirlar + ["AGNO: 3.10"])
+    assert cikti.ayrisma_durumu == AyrismaDurumu.kismi
+    assert cikti.hata_kodu is None and cikti.mevcut_agno == 3.1
+    assert [d.not_ for d in cikti.dersler] == [None, None]
+    assert UyariKodu.not_bulunamadi in _uyari_kodlari(cikti)
+
+
+def test_p3_tek_derste_not_varsa_agno_olmasa_da_kismi_kalir(tmp_path):
+    cikti = _p3(tmp_path, ["2023-2024 Güz", "Kod Ad AKTS Kredi Not", "BLM101 Programlama 5 4 AA", "BLM102 Veri 5 3"])
+    assert cikti.ayrisma_durumu == AyrismaDurumu.kismi
+    assert [(d.ders_kodu, d.not_) for d in cikti.dersler] == [("BLM101", "AA"), ("BLM102", None)]

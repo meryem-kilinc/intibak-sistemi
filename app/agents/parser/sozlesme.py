@@ -50,6 +50,7 @@ class HataKodu(str, Enum):
     metin_cozulemedi = "metin_cozulemedi"          # Font kodlaması nedeniyle metin okunamıyor
     sayfa_siniri_asildi = "sayfa_siniri_asildi"
     ders_bulunamadi = "ders_bulunamadi"
+    belge_turu_uyumsuz = "belge_turu_uyumsuz"      # Ör. transkript diye verilen belgede hiç not ve AGNO yok (ders kataloğu)
     beklenmeyen_hata = "beklenmeyen_hata"
 
 

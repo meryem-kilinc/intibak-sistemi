@@ -106,6 +106,14 @@ def db_session():
         imlec = dbapi_baglantisi.cursor()
         imlec.execute("PRAGMA foreign_keys=ON")
         imlec.close()
+        # pysqlite tuzağı: sürücü dış işlemi yalnızca ilk INSERT/UPDATE/DELETE'te başlatır. Oturumdaki ilk komut
+        # SAVEPOINT (begin_nested) olursa SQLite onu dış işlem sayar, RELEASE'te kalıcılaştırır ve sonraki rollback
+        # onu geri almaz. SQLAlchemy'nin önerdiği tarif: sürücüye işlem yönettirme, BEGIN'i kendimiz gönderelim.
+        dbapi_baglantisi.isolation_level = None
+
+    @event.listens_for(engine, "begin")
+    def _acikca_begin(baglanti):
+        baglanti.exec_driver_sql("BEGIN")
 
     Base.metadata.create_all(bind=engine)
     TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)

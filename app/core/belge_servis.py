@@ -8,6 +8,12 @@ kalır). `documents.dosya_adi/dosya_yolu`, her zaman en yüksek sürümü göste
 Yeni sürüm eklenince belgenin eski analizleri "güncel sürümün analizi" olmaktan çıkar: `aday_analiz` yeni sürüm için
 yeni bir başarılı analiz bulunana kadar `None` döner ve o belgeye bağlı Matching çalıştırmaları `analiz_guncel_degil`
 nedeniyle geçersiz sayılır (hesaplanır, saklanmaz).
+
+SQLite notu: Sürüm numarası çakışmasını yakalamak için `begin_nested()` (SAVEPOINT) kullanılır. Python'un sqlite3
+sürücüsü dış işlemi yalnızca ilk INSERT/UPDATE/DELETE'te başlatır; oturumdaki ilk komut SAVEPOINT ise SQLite onu dış
+işlem gibi ele alır ve RELEASE'te kalıcı yapar, sonraki rollback sürüm kaydını geri almaz. PostgreSQL'de bu sorun yok.
+SQLite'ta (geliştirme veya test) gerçek geri alma için motorda `isolation_level=None` ve `begin` olayında açık `BEGIN`
+gerekir (bkz. tests/conftest.py).
 """
 
 import hashlib

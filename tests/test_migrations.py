@@ -129,3 +129,32 @@ def test_0008_analiz_indeksi(ayar):
     command.downgrade(cfg, "0007")
     ind = {i["name"] for i in inspect(create_engine(url)).get_indexes("matching_run_analyses")}
     assert "ix_matching_run_analyses_analiz_id" not in ind
+
+
+def test_0009_sqlite_icin_bos_ve_geri_alinabilir(ayar):
+    """SQLite'ta tür VARCHAR'dır, 0009'un yapacağı bir şey yoktur; zincir yine de head=0009 ve iki yönlü çalışır."""
+    from alembic.script import ScriptDirectory
+    cfg, url = ayar
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0009"
+    command.upgrade(cfg, "head")
+    motor = create_engine(url)
+    with motor.begin() as b:
+        assert b.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0009"
+    command.downgrade(cfg, "0008")
+    command.upgrade(cfg, "head")
+    # Yeni tür SQLite'ta da kaydedilebilir
+    from sqlalchemy.orm import sessionmaker
+    from app import models
+    oturum = sessionmaker(bind=motor)()
+    o = models.User(ad_soyad="O", email="o@x", sifre_hash="h", rol=models.RolEnum.ogrenci)
+    oturum.add(o)
+    oturum.flush()
+    d = models.Petition(ogrenci_id=o.id, geldigi_universite="U", geldigi_bolum="B",
+                        gelis_turu=models.GelisTuruEnum.yatay_gecis)
+    oturum.add(d)
+    oturum.flush()
+    oturum.add(models.Document(petition_id=d.id, tur=models.DosyaTurEnum.hedef_ders_icerigi,
+                               dosya_adi="a.pdf", dosya_yolu="a.pdf"))
+    oturum.commit()
+    assert oturum.query(models.Document).one().tur is models.DosyaTurEnum.hedef_ders_icerigi
+    oturum.close()

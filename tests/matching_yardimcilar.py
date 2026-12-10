@@ -9,8 +9,7 @@ from app.models import (
 
 SHA = "a" * 64
 CIKTI_P = {"sozlesme_surumu": "1.1", "dersler": [{"ders_adi": "Programlama I", "yerel_kredi": 4}], "guven": 0.95}
-# `hedef_ders_icerigi` migration 0005 ile gelir; o zamana kadar hedef paket yerine ders_icerigi kullanılır.
-GEREKLI = (DosyaTurEnum.transkript, DosyaTurEnum.ders_icerigi)
+GEREKLI = (DosyaTurEnum.transkript, DosyaTurEnum.hedef_ders_icerigi)
 AYARLAR = {"ad_esigi": 0.8}
 
 
@@ -52,7 +51,7 @@ def hazir(db, kodlar=None):
     hoca = kullanici(db, "hoca@ksu.edu.tr")
     p = dilekce(db) if kodlar is None else dilekce(db, kodlar)
     _, _, a_k = onayli_belge(db, p, DosyaTurEnum.transkript, hoca)
-    _, _, a_h = onayli_belge(db, p, DosyaTurEnum.ders_icerigi, hoca)
+    _, _, a_h = onayli_belge(db, p, DosyaTurEnum.hedef_ders_icerigi, hoca)
     db.commit()
     return {"p": p, "hoca": hoca, "kaynak": a_k, "hedef": a_h}
 

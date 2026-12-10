@@ -43,6 +43,7 @@ GEREKLI_ROLLER = (MatchingRolEnum.kaynak_transkript, MatchingRolEnum.hedef_ders_
 ROL_TURU = {
     MatchingRolEnum.kaynak_transkript: DosyaTurEnum.transkript,
     MatchingRolEnum.kaynak_ders_paketi: DosyaTurEnum.ders_icerigi,
+    MatchingRolEnum.hedef_ders_paketi: DosyaTurEnum.hedef_ders_icerigi,
 }
 
 
@@ -84,16 +85,6 @@ def _cift_listesi(db: Session, petition_id: int) -> List[Dict[str, Any]]:
         .order_by(PetitionCourse.id).all()
     return [{"petition_course_id": s.id, "kaynak_ders_kodu": kod_normallestir(s.kaynak_ders_kodu),
              "hedef_ders_kodu": kod_normallestir(s.hedef_ders_kodu)} for s in satirlar]
-
-
-def _hedef_turu() -> Optional[DosyaTurEnum]:
-    # `hedef_ders_icerigi` enum değeri henüz yoksa (enum migration'ı gelene kadar) None döner. Çağıranlar GEÇİCİ
-    # olarak `ders_icerigi`'ne düşer; bu düşüş yalnızca testlerin çalışması içindir ve enum eklendiğinde KALDIRILACAK
-    # (hedef paket yalnızca `hedef_ders_icerigi` olabilir).
-    try:
-        return DosyaTurEnum["hedef_ders_icerigi"]
-    except KeyError:
-        return None
 
 
 def calistirma_olustur(db: Session, petition_id: int, baslatan: User, *, matching_surumu: str, ad_yontemi: str,
@@ -225,7 +216,7 @@ def calistirmayi_tamamla(db: Session, c: MatchingCalistirma, cikti: dict,
         if a is None or a.petition_id != c.petition_id:
             raise _hata(f"{rol.value}: analiz bulunamadı veya başka dilekçeye ait.")
         belge = a.belge_surumu.belge
-        beklenen_tur = ROL_TURU.get(rol) or _hedef_turu() or DosyaTurEnum.ders_icerigi
+        beklenen_tur = ROL_TURU[rol]
         if belge.tur != beklenen_tur:
             raise _hata(f"{rol.value}: belge türü '{belge.tur.value}', beklenen '{beklenen_tur.value}'.")
         guncel = aday_analiz(db, belge.id)

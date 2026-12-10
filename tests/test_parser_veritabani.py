@@ -756,7 +756,7 @@ class TestBelgeSurumleri:
 
 # ── Matching uygunluğu (§4.4) ────────────────────────────────────────────────────
 
-GEREKLI = (DosyaTurEnum.transkript, DosyaTurEnum.ders_icerigi)  # `hedef_ders_icerigi` 0005 ile gelir
+GEREKLI = (DosyaTurEnum.transkript, DosyaTurEnum.ders_icerigi)  # tür fark etmez; hedef paket için bkz. test_hedef_paketi_*
 
 
 def _onayli(db, p, tur, hoca):

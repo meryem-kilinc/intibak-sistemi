@@ -88,3 +88,16 @@ class TestBelgeSurumuEkle:
         with pytest.raises(IntegrityError):
             db_session.flush()
         db_session.rollback()
+
+
+def test_sqlite_rollback_surum_kaydini_gercekten_geri_alir(db_session):
+    """pysqlite SAVEPOINT tuzağı: oturumdaki ilk yazma SAVEPOINT ise rollback onu geri almıyordu (conftest'te
+    isolation_level=None + açık BEGIN ile giderildi). Endpoint commit'i başarısız olursa sürüm kaydı kalmamalı."""
+    h = hazir(db_session)
+    belge = _belge(db_session, h)
+    belge_id, once = belge.id, db_session.query(DocumentVersion).filter_by(document_id=belge.id).count()
+    db_session.expire_all()                       # temiz oturum: ilk komut belge_surumu_ekle içindeki SAVEPOINT
+    belge = db_session.get(type(belge), belge_id)
+    bs.belge_surumu_ekle(db_session, belge, dosya_adi="y.pdf", dosya_yolu="p/y2.pdf", sha256=SHA_A, boyut_bayt=1)
+    db_session.rollback()
+    assert db_session.query(DocumentVersion).filter_by(document_id=belge_id).count() == once

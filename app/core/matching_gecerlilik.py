@@ -28,10 +28,7 @@ class Gecerlilik:
 
 
 def _ilgili_turler() -> set:
-    turler = {DosyaTurEnum.transkript, DosyaTurEnum.ders_icerigi}
-    if "hedef_ders_icerigi" in DosyaTurEnum.__members__:
-        turler.add(DosyaTurEnum.hedef_ders_icerigi)
-    return turler
+    return {DosyaTurEnum.transkript, DosyaTurEnum.ders_icerigi, DosyaTurEnum.hedef_ders_icerigi}
 
 
 def calistirma_gecerli_mi(db: Session, c: MatchingCalistirma) -> Gecerlilik:

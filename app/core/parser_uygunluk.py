@@ -109,15 +109,9 @@ def tur_uygunlugu(db: Session, petition_id: int, tur: DosyaTurEnum) -> TurSonucu
 
 
 def varsayilan_gerekli_turler() -> Sequence[DosyaTurEnum]:
-    """Transkript ve hedef ders paketi. `hedef_ders_icerigi` değeri, `DosyaTurEnum`'a eklendiğinde
-    (migration 0005) geçerli olur."""
-    try:
-        hedef = DosyaTurEnum["hedef_ders_icerigi"]
-    except KeyError as hata:
-        raise RuntimeError(
-            "DosyaTurEnum.hedef_ders_icerigi henüz tanımlı değil; gerekli_turler parametresini açıkça verin."
-        ) from hata
-    return (DosyaTurEnum.transkript, hedef)
+    """Transkript ve KSÜ hedef ders paketi (`hedef_ders_icerigi`, migration 0009). Kaynak üniversite ders paketi
+    (`ders_icerigi`) isteğe bağlıdır, zorunlu değildir."""
+    return (DosyaTurEnum.transkript, DosyaTurEnum.hedef_ders_icerigi)
 
 
 def matching_uygunlugu(db: Session, petition_id: int,

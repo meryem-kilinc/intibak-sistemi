@@ -135,7 +135,7 @@ def test_jsonb_gidis_donus_turkce_ve_sira(db_session):
     h = hazir(db_session)
     c = ms.calistirma_olustur(db_session, h["p"].id, h["hoca"], matching_surumu="m", ad_yontemi="a",
                               ayarlar={"z": 1, "a": ["Çğıöşü", None, 1.5]}, gerekli_turler=(
-                                  models.DosyaTurEnum.transkript, models.DosyaTurEnum.ders_icerigi))
+                                  models.DosyaTurEnum.transkript, models.DosyaTurEnum.hedef_ders_icerigi))
     db_session.commit()
     db_session.expire_all()
     assert c.ayarlar == {"a": ["Çğıöşü", None, 1.5], "z": 1}
@@ -483,5 +483,51 @@ def test_alembic_check_temiz(pg_yonetici, monkeypatch):
         cfg = _alembic(url, monkeypatch)
         command.upgrade(cfg, "head")
         command.check(cfg)  # fark varsa CommandError fırlatır
+    finally:
+        _sil(pg_yonetici, ad)
+
+
+def test_0009_hedef_ders_icerigi_enum_degeri(pg_yonetici, monkeypatch):
+    """0009: enum değeri eklenir, belge bu türle kaydedilir; yeniden upgrade sorunsuz; downgrade dolu türde durur,
+    boşsa türü eski haline getirir ve tekrar upgrade çalışır."""
+    ad, url = _gecici_veritabani(pg_yonetici)
+    try:
+        cfg = _alembic(url, monkeypatch)
+        command.upgrade(cfg, "0008")
+        motor = create_engine(url)
+
+        def degerler():
+            with motor.connect() as b:
+                return [r[0] for r in b.execute(text(
+                    "SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid=e.enumtypid "
+                    "WHERE t.typname='dosyaturenum' ORDER BY e.enumsortorder"))]
+
+        assert degerler() == ["transkript", "ders_icerigi"]
+        command.upgrade(cfg, "0009")
+        assert degerler() == ["transkript", "ders_icerigi", "hedef_ders_icerigi"]
+
+        oturum = sessionmaker(bind=motor)()
+        ogrenci = models.User(ad_soyad="O", email="o@x", sifre_hash="h", rol=models.RolEnum.ogrenci)
+        oturum.add(ogrenci)
+        oturum.flush()
+        dilekce = models.Petition(ogrenci_id=ogrenci.id, geldigi_universite="U", geldigi_bolum="B",
+                                  gelis_turu=models.GelisTuruEnum.yatay_gecis)
+        oturum.add(dilekce)
+        oturum.flush()
+        oturum.add(models.Document(petition_id=dilekce.id, tur=models.DosyaTurEnum.hedef_ders_icerigi,
+                                   dosya_adi="a.pdf", dosya_yolu="a.pdf"))
+        oturum.commit()
+        oturum.close()
+        with pytest.raises(Exception, match="hedef_ders_icerigi"):
+            command.downgrade(cfg, "0008")
+        assert "hedef_ders_icerigi" in degerler()          # durdu, hiçbir şey değişmedi
+
+        with motor.begin() as b:
+            b.execute(text("DELETE FROM documents"))
+        command.downgrade(cfg, "0008")
+        assert degerler() == ["transkript", "ders_icerigi"]
+        command.upgrade(cfg, "head")
+        assert degerler() == ["transkript", "ders_icerigi", "hedef_ders_icerigi"]
+        motor.dispose()
     finally:
         _sil(pg_yonetici, ad)

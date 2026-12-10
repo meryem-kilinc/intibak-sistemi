@@ -45,6 +45,7 @@ class KararEnum(str, enum.Enum):
 class DosyaTurEnum(str, enum.Enum):
     transkript = "transkript"
     ders_icerigi = "ders_icerigi"
+    hedef_ders_icerigi = "hedef_ders_icerigi"
 
 
 # ── Tablolar ────────────────────────────────────────────────────────────────────

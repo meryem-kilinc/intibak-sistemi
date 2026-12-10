@@ -450,6 +450,19 @@ def test_head_downgrade_0004_head(pg_yonetici, monkeypatch):
         _sil(pg_yonetici, ad)
 
 
+def test_ders_adlari_postgresql_300(db_session):
+    """0007 sonrası petition_courses'ta kaynak ve hedef ders adı 300; 300 karakter saklanır, 301 reddedilir."""
+    uzunluklar = dict(db_session.execute(text(
+        "SELECT column_name, character_maximum_length FROM information_schema.columns "
+        "WHERE table_name='petition_courses' AND column_name IN ('kaynak_ders_adi','hedef_ders_adi')")).all())
+    assert uzunluklar == {"kaynak_ders_adi": 300, "hedef_ders_adi": 300}
+    p = hazir(db_session)["p"]
+    ek = ("INSERT INTO petition_courses (petition_id, kaynak_ders_kodu, kaynak_ders_adi, hedef_ders_kodu, "
+          "hedef_ders_adi) VALUES (:p, 'K', :a, 'H', :b)")
+    sql_basarili(db_session, ek, {"p": p.id, "a": "Ü" * 300, "b": "Ü" * 300})
+    sql_hatasi(db_session, ek, {"p": p.id, "a": "Ü" * 300, "b": "Ü" * 301})
+
+
 def test_alembic_check_temiz(pg_yonetici, monkeypatch):
     ad, url = _gecici_veritabani(pg_yonetici)
     try:

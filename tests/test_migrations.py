@@ -107,3 +107,15 @@ def test_0006_analiz_fk_ertelenmis_ve_bilesik_fk_var(ayar):
     fk = inspect(create_engine(url)).get_foreign_keys("matching_pair_results")
     bilesik = [f for f in fk if len(f["constrained_columns"]) == 2]
     assert len(bilesik) == 2 and all(f["referred_table"] == "matching_run_analyses" for f in bilesik)
+
+
+def test_0007_hedef_ders_adi_300(ayar):
+    cfg, url = ayar
+    command.upgrade(cfg, "head")
+    sutunlar = {c["name"]: getattr(c["type"], "length", None)
+                for c in inspect(create_engine(url)).get_columns("petition_courses")}
+    assert sutunlar["kaynak_ders_adi"] == 300 and sutunlar["hedef_ders_adi"] == 300
+    command.downgrade(cfg, "0006")
+    sutunlar = {c["name"]: getattr(c["type"], "length", None)
+                for c in inspect(create_engine(url)).get_columns("petition_courses")}
+    assert sutunlar["hedef_ders_adi"] == 200 and sutunlar["kaynak_ders_adi"] == 300

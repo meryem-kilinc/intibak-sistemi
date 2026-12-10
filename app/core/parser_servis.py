@@ -151,7 +151,7 @@ class DuzeltmeGirdisi:
 
 
 _TAM_SAYI_ALANLARI = {"yerel_kredi"}
-_METIN_SINIRLARI = {"ders_kodu": 30, "ders_adi": 300, "not": 10, "donem": 40}
+_METIN_SINIRLARI = {"ders_kodu": 30, "ders_adi": 300, "not": 10, "donem": 60}  # donem: Parser sözleşmesi (sozlesme.py) max_length=60
 _LISTE_ALANLARI = {"haftalik_konular", "ogrenme_ciktilari"}
 
 

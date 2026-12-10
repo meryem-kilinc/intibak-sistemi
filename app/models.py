@@ -125,7 +125,7 @@ class PetitionCourse(Base):
     kaynak_not = Column(String(10), nullable=True)
 
     hedef_ders_kodu = Column(String(30), nullable=False)
-    hedef_ders_adi = Column(String(200), nullable=False)
+    hedef_ders_adi = Column(String(300), nullable=False)
 
     karar = Column(Enum(KararEnum), nullable=True, default=KararEnum.bekliyor)
     gerekce = Column(Text, nullable=True)

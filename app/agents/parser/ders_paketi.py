@@ -19,6 +19,11 @@ Bir PDF'te birden fazla ders bulunabilir.
    Öğrenme çıktıları için madde işaretleri ("-", "•", "1.", "ÖÇ1") aynı biçimde kullanılır.
 5. Ders açıklaması: "Ders Açıklaması / Dersin İçeriği / Course Description" bölümü. Yalnızca
    "Dersin Amacı" bulunursa açıklama ondan alınır ve `aciklama_amactan_alindi` uyarısı eklenir.
+6. Katalog biçimi (0.2.0): "BİL101 - Programlamaya Giriş (3–2–4–3)" başlığının sonundaki
+   "(T–U–K–AKTS)" parantezi addan ayrılır; K yalnızca K = T + U/2 ile tutarlıysa yerel kredi, son değer
+   AKTS sayılır (tutarsızsa sıra farklı olabilir; kredi ve AKTS tahmin edilmez). Parantez başlığın
+   altındaki satıra kaymışsa o satırdan okunur. Başlıktan sonraki başlıksız paragraf, durdurucu başlığa
+   ("Kaynaklar" ...) kadar örtük açıklamadır; yalnızca açık bir açıklama veya amaç bölümü yoksa kullanılır.
 
 Bulunamayan alanlar null kalır (listeler boş liste değil null). Her alanın kanıtı sayfa bazında
 `alan_kanitlari` içinde tutulur; bir bölüm birden fazla sayfaya yayılırsa her sayfa için ayrı kanıt bulunur.
@@ -46,7 +51,7 @@ from app.agents.parser.sozlesme import (
 
 logger = logging.getLogger(__name__)
 
-PARSER_SURUMU = "ders-paketi-0.1.5"
+PARSER_SURUMU = "ders-paketi-0.2.0"
 BEKLENEN_ALANLAR = 6  # ders_kodu, ders_adi, yerel_kredi, ders_aciklamasi, haftalik_konular, ogrenme_ciktilari
 # Ders oluşturulurken doğrulamadan geçmeyen alan için mevcut uyarı kodları (AKTS için kod yoktur).
 _ALAN_UYARILARI = {
@@ -87,7 +92,10 @@ _BOLUMLER = {
             "ogretim yontemleri", "ogretim yontem ve teknikleri", "ders koordinatoru", "ogretim elemani",
             "ogretim elemanlari", "dersin dili", "dersin turu", "dersin seviyesi", "dersin verilis sekli",
             "references", "textbook", "assessment", "evaluation", "prerequisites", "workload",
-            "teaching methods", "language", "instructor", "course coordinator"),
+            "teaching methods", "language", "instructor", "course coordinator",
+            # Katalog biçiminde dersler arasındaki yarıyıl/grup başlıkları örtük açıklamaya karışmaz.
+            "yariyil", "yariyil dersleri", "guz yariyili", "bahar yariyili", "guz donemi", "bahar donemi",
+            "secmeli dersler", "zorunlu dersler"),
 }
 _BOLUM_BASLIGI = {b: bolum for bolum, bs in _BOLUMLER.items() for b in bs}
 _BASLIK_NUMARASI = re.compile(r"^\d{1,2}(?:\.\d{1,2})*[.)]?\s+")
@@ -99,6 +107,13 @@ _HAFTA_ISARETI = re.compile(
 )
 _MADDE_ISARETI = re.compile(r"^(?:[-•*▪●◦–]\s*|\d{1,2}\s*[.):\-|]\s*|(?:oc|oc-|lo|lo-|c)\s*\d{1,2}\s*[.):\-|]?\s*)")
 _BASLIKLI_DERS = re.compile(rf"^(?P<kod>{ortak.DERS_KODU_DESENI})\s*[-–:|]\s*(?P<ad>.+)$")
+# Katalog başlığındaki "(T–U–K–AKTS)" parantezi: "(3–2–4–3)", "(3-0-3-5)", "(3+0+3+5)".
+_AYRAC = r"\s*[-–—+]\s*"
+_TUKA = (rf"\(\s*(?P<t>\d{{1,2}}){_AYRAC}(?P<u>\d{{1,2}}){_AYRAC}(?P<k>\d{{1,2}}){_AYRAC}"
+         r"(?P<akts>\d{1,2}(?:[.,]\d{1,2})?)\s*\)")
+_BASLIK_TUKA = re.compile(rf"^(?P<ad>.*?)\s*{_TUKA}$")
+_YALNIZ_TUKA = re.compile(rf"^{_TUKA}$")
+_ORTULU_ACIKLAMA = "ortulu_aciklama"
 
 
 @dataclass
@@ -113,6 +128,7 @@ class _Ders:
     kanitlar: Dict[str, List[Kanit]] = field(default_factory=dict)
     bolumler: Dict[str, List[Tuple[int, str]]] = field(default_factory=dict)
     sorunlar: List[Tuple[UyariKodu, str, str, int]] = field(default_factory=list)  # (kod, alan, mesaj, sayfa)
+    tuka_bekleniyor: bool = False  # Parantezsiz katalog başlığının hemen altındaki satır "(T–U–K–AKTS)" olabilir
 
     def bos(self) -> bool:
         return not (self.degerler.get("ders_kodu") or self.degerler.get("ders_adi"))
@@ -234,12 +250,39 @@ class _Ayristirici:
                 d.degerler["akts"] = ortak.akts_oku(sayilar[0])
                 d.kanit_ekle("akts", oge)
 
+    def _tuka_isle(self, oge: Oge, eslesme: re.Match):
+        """Katalog başlığındaki (T–U–K–AKTS) değerlerini işler.
+
+        K yalnızca K = T + U/2 ile tutarlıysa (tek U'da yarım değer yuvarlanmış olabilir) yerel kredi sayılır.
+        Tutarsızsa değerlerin sırası farklı olabilir: kredi ve AKTS tahmin edilmez, eksik kredi uyarısı kalır.
+        """
+        d = self.ders
+        t, u, k = (int(eslesme.group(g)) for g in ("t", "u", "k"))
+        if abs(k - (t + u / 2)) > 0.5:
+            return
+        kredi, _ = ortak.kredi_oku(str(k))
+        if kredi is not None and "yerel_kredi" not in d.degerler:
+            d.degerler["yerel_kredi"] = kredi
+            d.kanit_ekle("yerel_kredi", oge)
+        akts = ortak.akts_oku(eslesme.group("akts"))
+        if akts is not None and "akts" not in d.degerler:
+            d.degerler["akts"] = akts
+            d.kanit_ekle("akts", oge)
+
     def _oge_isle(self, oge: Oge):
         metin = oge.metin
         sade = ortak.sadelestir(metin)
         # Kişisel veri içeren satır (etiketle başlayan, güçlü etiket veya kişisel değer içeren) hiçbir alana alınmaz.
         if _SAYFA_NUMARASI.match(sade) or ortak.kisisel_veri_iceriyor(metin, ad_etiketi=False):
             return
+
+        # Alt satıra kaymış parantez yalnızca parantezsiz katalog başlığının hemen ardından kabul edilir.
+        tuka_bekleniyor, self.ders.tuka_bekleniyor = self.ders.tuka_bekleniyor, False
+        if tuka_bekleniyor:
+            yalniz = _YALNIZ_TUKA.match(metin)
+            if yalniz:
+                self._tuka_isle(oge, yalniz)
+                return
 
         etiketler = _etiketleri_coz(metin)
         if etiketler:
@@ -253,10 +296,20 @@ class _Ayristirici:
             # "MADDE 1234: Bu yönetmelik ...", "ŞUBAT 2024 - tarihinde ..." ders başlığı değildir (ortak.ders_disi_metin).
             if baslikli and len(metin) <= 120 and not ortak.ders_disi_metin(baslikli.group("kod"), baslikli.group("ad")):
                 self._yeni_ders()
+                ad = baslikli.group("ad")
+                tuka = _BASLIK_TUKA.match(ad)
+                if tuka and tuka.group("ad").strip(" -–"):
+                    ad = tuka.group("ad")  # "(3–2–4–3)" ders adının parçası değildir
                 self.ders.degerler["ders_kodu"] = ortak.ders_kodu_normallestir(baslikli.group("kod"))
-                self.ders.degerler["ders_adi"] = ortak.normallestir(baslikli.group("ad"))
+                self.ders.degerler["ders_adi"] = ortak.normallestir(ad)
                 self.ders.kanit_ekle("ders_kodu", oge)
                 self.ders.kanit_ekle("ders_adi", oge)
+                if tuka:
+                    self._tuka_isle(oge, tuka)
+                else:
+                    self.ders.tuka_bekleniyor = True
+                # Katalog biçimi: başlığın altındaki başlıksız paragraf örtük açıklamadır (yalnızca yedek).
+                self.bolum = _Bolum(alan=_ORTULU_ACIKLAMA)
                 return
 
         baslik = _baslik_coz(metin)
@@ -291,6 +344,10 @@ class _Ayristirici:
             kanitlar["ders_aciklamasi"] = _sayfa_kanitlari(d.bolumler["amac"])
             uyar(UyariKodu.aciklama_amactan_alindi, "ders_aciklamasi",
                  f"{etiket}: 'Ders açıklaması/içeriği' bölümü yok; açıklama 'Dersin Amacı' bölümünden alındı.")
+        elif d.bolumler.get(_ORTULU_ACIKLAMA):
+            satirlar = d.bolumler[_ORTULU_ACIKLAMA]
+            aciklama = ortak.normallestir(" ".join(m.replace(" | ", " ") for _, m in satirlar))
+            kanitlar["ders_aciklamasi"] = _sayfa_kanitlari(satirlar)
 
         haftalik = _maddelere_bol(d.bolumler.get("haftalik", []), _HAFTA_ISARETI) or None
         if haftalik:

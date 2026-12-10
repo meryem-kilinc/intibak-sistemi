@@ -291,3 +291,194 @@ def test_baslikli_paket_mevzuat_ve_tarih_satirlarindan_ders_uretmez(tmp_path):
     assert [(d.ders_kodu, d.ders_adi, d.yerel_kredi) for d in cikti.dersler] == [
         ("BLM101", "Programlamaya Giriş", 4), ("BLM102", "Veri Yapıları", 3)]
     assert not any(u.ders_kodu in ("MADDE1234", "ŞUBAT2024", "YÖK2547") for u in cikti.uyarilar)
+
+
+# ── 0.2.0: katalog biçimi — "KOD - AD (T–U–K–AKTS)" + başlıksız açıklama + "Kaynaklar:" ──
+
+KATALOG = [
+    "1. YARIYIL",
+    "BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)",
+    "Algoritma kavramı, akış diyagramları ve",
+    "temel programlama yapıları.",
+    "Kaynaklar: Örnek Kitap, 2020.",
+    "BLM103 - MATEMATİK I (4–0–4–8)",
+    "Limit, türev ve integral.",
+    "Kaynaklar: Örnek Kitap, 2019.",
+]
+
+
+def _katalog_uyarilari(cikti):
+    return sorted((u.kod.value, u.ders_kodu) for u in cikti.uyarilar)
+
+
+def test_parser_surumu_katalog_destegiyle_yukseltildi():
+    assert ders_paketi.PARSER_SURUMU == "ders-paketi-0.2.0"
+
+
+def test_katalog_bicimi_kredi_akts_ve_ortulu_aciklama(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + KATALOG)
+
+    assert [(d.ders_kodu, d.ders_adi, d.yerel_kredi, d.akts) for d in cikti.dersler] == [
+        ("BLM101", "PROGRAMLAMAYA GİRİŞ", 4, 3.0), ("BLM103", "MATEMATİK I", 4, 8.0)]
+    assert [d.ders_aciklamasi for d in cikti.dersler] == [
+        "Algoritma kavramı, akış diyagramları ve temel programlama yapıları.", "Limit, türev ve integral."]
+    # Katalogda haftalık konu ve öğrenme çıktısı yoktur: uydurulmaz, null kalır ve uyarılır.
+    assert all(d.haftalik_konular is None and d.ogrenme_ciktilari is None for d in cikti.dersler)
+    assert _katalog_uyarilari(cikti) == [
+        ("haftalik_konular_bulunamadi", "BLM101"), ("haftalik_konular_bulunamadi", "BLM103"),
+        ("ogrenme_ciktilari_bulunamadi", "BLM101"), ("ogrenme_ciktilari_bulunamadi", "BLM103")]
+    ders = cikti.dersler[0]
+    assert ders.guven_skoru == 0.6  # 0.90 × 4/6
+    k = ders.alan_kanitlari
+    assert k.yerel_kredi[0].metin == k.akts[0].metin == "BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)"
+    assert [x.sayfa for x in k.ders_aciklamasi] == [1]
+    # "Kaynaklar" ve yarıyıl başlığı hiçbir alana karışmaz
+    assert "Örnek Kitap" not in str(cikti.sozlesme_json()["dersler"])
+    assert "YARIYIL" not in str(cikti.sozlesme_json()["dersler"])
+
+
+@pytest.mark.parametrize("parantez", ["(3-2-4-3)", "(3+2+4+3)", "( 3 – 2 – 4 – 3 )"])
+def test_katalog_parantez_ayraclari(tmp_path, parantez):
+    ders = _tek_sayfa(tmp_path, BASLIK + [f"BLM101 - PROGRAMLAMAYA GİRİŞ {parantez}", "Açıklama."]).dersler[0]
+    assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == ("PROGRAMLAMAYA GİRİŞ", 4, 3.0)
+
+
+@pytest.mark.parametrize("parantez, kredi", [("(0–0–0–6)", 0), ("(2–1–3–4)", 3), ("(2–1–2–4)", 2), ("(0–16–8–26)", 8)])
+def test_katalog_kredi_t_arti_u_yarisi_ile_tutarli(tmp_path, parantez, kredi):
+    # Staj (K = 0) ve tek U'da yarım değerin iki yöne yuvarlanması kabul edilir.
+    ders = _tek_sayfa(tmp_path, BASLIK + [f"BLM101 - DERS {parantez}", "Açıklama."]).dersler[0]
+    assert ders.yerel_kredi == kredi
+
+
+def test_katalog_tutarsiz_parantezde_kredi_ve_akts_tahmin_edilmez(tmp_path):
+    # K = T + U/2 tutmuyor: değerlerin sırası farklı olabilir.
+    cikti = _tek_sayfa(tmp_path, BASLIK + ["BLM101 - PROGRAMLAMAYA GİRİŞ (3–0–6–4)", "Açıklama."])
+    ders = cikti.dersler[0]
+    assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == ("PROGRAMLAMAYA GİRİŞ", None, None)
+    assert ders.alan_kanitlari.yerel_kredi is None
+    assert ("yerel_kredi_bulunamadi", "BLM101") in _katalog_uyarilari(cikti)
+
+
+def test_katalog_alt_satira_kaymis_parantez(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + [
+        "BLM404 - AKILLI AĞLAR, SDN, NETWORK PROGRAMLAMA VE YAPAY ZEKA", "(3–0–3–6)",
+        "Yazılım tanımlı ağlar.", "Kaynaklar: Örnek Kaynak."])
+    ders = cikti.dersler[0]
+    assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == ("AKILLI AĞLAR, SDN, NETWORK PROGRAMLAMA VE YAPAY ZEKA", 3, 6.0)
+    assert ders.ders_aciklamasi == "Yazılım tanımlı ağlar."
+    assert ders.alan_kanitlari.yerel_kredi[0].metin == "(3–0–3–6)"
+
+
+def test_katalog_parantez_yalnizca_basligin_hemen_altinda_kabul_edilir(tmp_path):
+    ders = _tek_sayfa(tmp_path, BASLIK + ["BLM101 - PROGRAMLAMAYA GİRİŞ", "Açıklama.", "(3–2–4–3)"]).dersler[0]
+    assert ders.yerel_kredi is None and ders.akts is None
+
+
+def test_katalog_kaynaklar_yoksa_yariyil_basligi_aciklamaya_karismaz(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + [
+        "BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)", "Algoritmalar.",
+        "2. YARIYIL", "Seçmeli Dersler",
+        "BLM102 - VERİ YAPILARI (3–0–3–4)", "Listeler ve ağaçlar."])
+    assert [d.ders_aciklamasi for d in cikti.dersler] == ["Algoritmalar.", "Listeler ve ağaçlar."]
+
+
+def test_acik_aciklama_bolumu_varsa_ortulu_paragraf_kullanilmaz(tmp_path):
+    # Bologna biçiminde başlıklı ders: açık "Dersin İçeriği" bölümü örtük paragrafa göre önceliklidir.
+    ders = _tek_sayfa(tmp_path, BASLIK + [
+        "BLM301 - İşletim Sistemleri", "Bu ders bölüm tarafından verilir.",
+        "Dersin İçeriği", "Süreçler ve bellek yönetimi.", "Kaynaklar", "Örnek Kitap"]).dersler[0]
+    assert ders.ders_aciklamasi == "Süreçler ve bellek yönetimi."
+
+
+def test_etiketli_pakette_kredi_etiketi_degismez_ve_ad_parantezi_ayrilmaz(tmp_path):
+    # Katalog kuralları yalnızca etiketsiz başlık satırlarına uygulanır; etiketli paket davranışı aynıdır.
+    satirlar = [("Dersin Adı: Programlamaya Giriş (3–2–4–3)" if s.startswith("Dersin Adı") else s) for s in TAM_DERS]
+    ders = _tek_sayfa(tmp_path, BASLIK + satirlar).dersler[0]
+    assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == ("Programlamaya Giriş (3–2–4–3)", 4, 6.0)
+
+
+# ── Katalog başlığının devamı alt satırda + sayfa üst/alt bilgisi (e-imza) ──
+
+def _sayfalar(tmp_path, sayfa_satirlari, alt_bilgi=()):
+    """Her sayfa için (üstten satırlar) yazar; alt_bilgi her sayfanın en altına eklenir."""
+    sayfalar = []
+    for satirlar in sayfa_satirlari:
+        s = Sayfa()
+        s.satirlar(50, 800, satirlar)
+        s.satirlar(50, 60, list(alt_bilgi))
+        sayfalar.append(s)
+    return _ayristir(pdf_yaz(tmp_path / "paket.pdf", sayfalar))
+
+
+def test_katalog_basligin_devami_ve_parantez_alt_satirda(tmp_path):
+    ders = _tek_sayfa(tmp_path, BASLIK + [
+        "BLM404 - AKILLI AĞLAR, SDN, NETWORK PROGRAMLAMA VE YAPAY ZEKA",
+        "UYGULAMALARI ULAK HABERLEŞME (3–0–3–6)",
+        "Yazılım tanımlı ağlar.", "Kaynaklar: Örnek Kaynak."]).dersler[0]
+    assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == (
+        "AKILLI AĞLAR, SDN, NETWORK PROGRAMLAMA VE YAPAY ZEKA UYGULAMALARI ULAK HABERLEŞME", 3, 6.0)
+    assert ders.ders_aciklamasi == "Yazılım tanımlı ağlar."
+    assert [k.metin for k in ders.alan_kanitlari.ders_adi] == [
+        "BLM404 - AKILLI AĞLAR, SDN, NETWORK PROGRAMLAMA VE YAPAY ZEKA", "UYGULAMALARI ULAK HABERLEŞME (3–0–3–6)"]
+    assert ders.alan_kanitlari.yerel_kredi[0].metin == "UYGULAMALARI ULAK HABERLEŞME (3–0–3–6)"
+
+
+def test_katalog_basligin_devaminda_tutarsiz_parantez_ad_birlesir_kredi_tahmin_edilmez(tmp_path):
+    ders = _tek_sayfa(tmp_path, BASLIK + ["BLM404 - AKILLI AĞLAR", "VE UYGULAMALARI (3–0–6–4)", "Ağlar."]).dersler[0]
+    assert (ders.ders_adi, ders.yerel_kredi, ders.akts) == ("AKILLI AĞLAR VE UYGULAMALARI", None, None)
+
+
+def test_katalog_alt_satirdaki_ders_basligi_onceki_derse_birlestirilmez(tmp_path):
+    cikti = _tek_sayfa(tmp_path, BASLIK + [
+        "BLM101 - PROGRAMLAMAYA GİRİŞ", "BLM102 - VERİ YAPILARI (3–0–3–4)", "Listeler ve ağaçlar."])
+    assert [(d.ders_kodu, d.ders_adi, d.yerel_kredi) for d in cikti.dersler] == [
+        ("BLM101", "PROGRAMLAMAYA GİRİŞ", None), ("BLM102", "VERİ YAPILARI", 3)]
+
+
+EIMZA_UST = ["Bu belge, güvenli elektronik imza ile imzalanmıştır.",
+             "Evrak sorgulaması https://turkiye.gov.tr/ebd?eK=1&eD=ORNEK&eS=1 adresinden yapılabilir."]
+EIMZA_ALT = ["Mevcut Elektronik İmzalar",
+             "Prof. Dr. DENEME KİŞİ (Örnek Bölüm Başkanlığı - Bölüm Başkanı) 01.01.2026 10:00"]
+
+
+def test_e_imza_satirlari_sayfaya_tasan_aciklamaya_karismaz(tmp_path):
+    cikti = _sayfalar(tmp_path, [
+        EIMZA_UST + BASLIK + ["BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)", "Algoritma kavramı ve"],
+        EIMZA_UST + ["temel programlama yapıları.", "Kaynaklar: Örnek Kitap.",
+                     "BLM103 - MATEMATİK I (4–0–4–8)", "Limit ve türev."],
+        EIMZA_UST + ["BLM105 - FİZİK I (3–0–3–5)", "Kuvvet ve hareket.", "Kaynaklar: Örnek Kitap."],
+    ], alt_bilgi=EIMZA_ALT)
+
+    assert [(d.ders_kodu, d.ders_aciklamasi) for d in cikti.dersler] == [
+        ("BLM101", "Algoritma kavramı ve temel programlama yapıları."),
+        ("BLM103", "Limit ve türev."), ("BLM105", "Kuvvet ve hareket.")]
+    assert [k.sayfa for k in cikti.dersler[0].alan_kanitlari.ders_aciklamasi] == [1, 2]
+    json_metni = str(cikti.sozlesme_json())
+    for parca in ("elektronik imza", "turkiye.gov.tr", "DENEME", "Mevcut Elektronik"):
+        assert parca not in json_metni
+
+
+def test_e_imza_satirlari_tek_sayfali_belgede_de_atlanir(tmp_path):
+    ders = _tek_sayfa(tmp_path, BASLIK + ["BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)", "Algoritma kavramı ve"]
+                      + EIMZA_ALT + EIMZA_UST + ["temel programlama yapıları.", "Kaynaklar: Örnek Kitap."]).dersler[0]
+    assert ders.ders_aciklamasi == "Algoritma kavramı ve temel programlama yapıları."
+
+
+def test_tekrarlayan_alt_bilgi_atlanir_baslik_ve_etiketler_korunur(tmp_path):
+    # "Dersin İçeriği" başlığı ve "Kredi: 3" etiketi her sayfada tekrar eder ama üst/alt bilgi sayılmaz.
+    sayfalar = [(BASLIK if i == 1 else []) + [
+        f"Ders Kodu: BLM10{i}", f"Dersin Adı: Ders {i}", "Kredi: 3", "Dersin İçeriği", f"İçerik {i}."]
+        for i in (1, 2, 3)]
+    cikti = _sayfalar(tmp_path, sayfalar, alt_bilgi=["Örnek Meslek Yüksekokulu Ders Bilgi Paketi"])
+
+    assert [(d.ders_kodu, d.yerel_kredi, d.ders_aciklamasi) for d in cikti.dersler] == [
+        ("BLM101", 3, "İçerik 1."), ("BLM102", 3, "İçerik 2."), ("BLM103", 3, "İçerik 3.")]
+
+
+def test_iki_sayfali_belgede_tekrar_kurali_uygulanmaz(tmp_path):
+    # Tekrar kuralı en az 3 sayfada devreye girer; 2 sayfada aynı satır bir içerik satırı olabilir.
+    cikti = _sayfalar(tmp_path, [
+        BASLIK + ["BLM101 - PROGRAMLAMAYA GİRİŞ (3–2–4–3)", "Algoritmalar."],
+        ["BLM103 - MATEMATİK I (4–0–4–8)", "Limit ve türev."],
+    ], alt_bilgi=["Ortak satır."])
+    assert [d.ders_aciklamasi for d in cikti.dersler] == ["Algoritmalar. Ortak satır.", "Limit ve türev. Ortak satır."]

@@ -1,9 +1,11 @@
 """
 Dilekçe belgeleri: yükleme, listeleme ve indirme.
 
-Her dilekçede her belge türünden (transkript, ders içeriği) bir belge bulunur. Aynı türde yeni
-belge yüklemek mevcut belgeyi değiştirir: yeni dosya diske yazılır, veritabanı kaydı yeni dosyayı
-gösterecek şekilde güncellenir ve ancak commit başarılı olduktan sonra eski dosya silinir.
+Her dilekçede her belge türünden (transkript, ders içeriği) bir belge bulunur ve yalnızca PDF yüklenebilir.
+Her yükleme o belgenin yeni bir SÜRÜMÜDÜR (`document_versions`, `belge_servis.belge_surumu_ekle`): sürüm
+numarası, SHA-256 özeti, boyut ve yükleyen kaydedilir. Önceki sürümlerin kayıtları ve dosyaları SİLİNMEZ;
+`documents` satırı her zaman en yüksek (güncel) sürümü gösterir. Hata olursa yalnızca bu istekte yazılan yeni
+dosya temizlenir.
 """
 
 import logging
@@ -14,7 +16,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.core import dosyalar
+from app.core import belge_servis, dosyalar
 from app.core.deps import get_current_user, require_ogrenci
 from app.core.etiketler import (
     BELGE_TURU_KODLARI,
@@ -53,29 +55,50 @@ def _dilekce_getir(db: Session, petition_id: int, kullanici: User, kilitle: bool
     return petition
 
 
+# Aynı belgeye eşzamanlı iki yükleme aynı sürüm numarasını almaya çalışırsa bir kez yeniden denenir.
+SURUM_CAKISMASI_YENIDEN_DENEME = 1
+
+
+def _surum_ekle(db: Session, belge: Document, kayit: dosyalar.KaydedilenDosya, yukleyen: User):
+    """Yeni belge sürümünü ekler. Sürüm numarası çakışmasında bir kez yeniden dener (dosya zaten yazılmış ve
+    özeti hesaplanmıştır; yalnızca sürüm numarası yeniden hesaplanır); yine olmazsa 409."""
+    for deneme in range(SURUM_CAKISMASI_YENIDEN_DENEME + 1):
+        try:
+            return belge_servis.belge_surumu_ekle(
+                db, belge, dosya_adi=kayit.dosya_adi, dosya_yolu=kayit.dosya_yolu, sha256=kayit.sha256,
+                boyut_bayt=kayit.boyut_bayt, yukleyen=yukleyen)
+        except belge_servis.BelgeSurumuCakismasi:
+            logger.warning("Belge %s için sürüm numarası çakışması (deneme %d)", belge.id, deneme + 1)
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Aynı belge için eşzamanlı başka bir yükleme yapıldı. Lütfen tekrar deneyin.",
+    )
+
+
 @router.post(
     "/{id}/documents",
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Belge Yükle (Öğrenci)",
     description=(
-        "Öğrencinin kendi dilekçesine PDF, JPG veya PNG belge yüklemesini sağlar (multipart/form-data). "
-        "Aynı türde belge varsa yeni dosya eskisinin yerine geçer ve 200 döner; yeni belgede 201 döner. "
+        "Öğrencinin kendi dilekçesine PDF belge yüklemesini sağlar (multipart/form-data). "
+        "Aynı türde belge varsa yeni dosya o belgenin yeni sürümü olur ve 200 döner (önceki sürümler saklanır); "
+        "yeni belgede 201 döner. "
         f"Yalnızca 'Beklemede' veya '{EK_BILGI_ETIKETI}' durumundaki, arşivlenmemiş dilekçelere yüklenebilir; "
         "diğer durumlarda 409 döner."
     ),
     responses={
-        200: {"description": "Aynı türdeki mevcut belge değiştirildi", "model": DocumentResponse},
-        409: {"description": "Dilekçe belge yüklemeye uygun durumda değil veya arşivlenmiş"},
+        200: {"description": "Aynı türdeki belgeye yeni sürüm eklendi", "model": DocumentResponse},
+        409: {"description": "Dilekçe belge yüklemeye uygun durumda değil, arşivlenmiş veya eşzamanlı yükleme çakıştı"},
         413: {"description": "Dosya boyutu sınırı aşıldı"},
-        415: {"description": "Desteklenmeyen dosya türü"},
+        415: {"description": "Desteklenmeyen dosya türü (yalnızca PDF)"},
     },
 )
 def belge_yukle(
     id: int,
     response: Response,
     tur: str = Form(..., description=TUR_ACIKLAMASI),
-    dosya: UploadFile = File(..., description="PDF, JPG veya PNG; en fazla MAX_DOSYA_MB (varsayılan 10 MB)"),
+    dosya: UploadFile = File(..., description="Yalnızca PDF; en fazla MAX_DOSYA_MB (varsayılan 10 MB)"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_ogrenci),
 ):
@@ -115,29 +138,31 @@ def belge_yukle(
             )
 
         try:
-            dosya_adi, yeni_yol = dosyalar.dosyayi_kaydet(dosya, petition.id)
+            kayit = dosyalar.dosyayi_kaydet(dosya, petition.id)
         except dosyalar.DosyaHatasi as hata:
             raise HTTPException(status_code=hata.durum_kodu, detail=hata.mesaj)
+        yeni_yol = kayit.dosya_yolu
 
         simdi = datetime.utcnow()
-        eski_yol = None
         if mevcutlar:
             belge = mevcutlar[0]
-            eski_yol = belge.dosya_yolu
-            belge.dosya_adi = dosya_adi
-            belge.dosya_yolu = yeni_yol
-            belge.yuklenme_tarihi = simdi
             response.status_code = status.HTTP_200_OK
         else:
             belge = Document(
                 petition_id=petition.id,
                 tur=belge_turu,
-                dosya_adi=dosya_adi,
-                dosya_yolu=yeni_yol,
+                dosya_adi=kayit.dosya_adi,
+                dosya_yolu=kayit.dosya_yolu,
                 yuklenme_tarihi=simdi,
             )
             db.add(belge)
+        # Sürüm eklenmeden ÖNCE bir yazma yapılır: `belge_surumu_ekle` SAVEPOINT kullanır ve pysqlite (SQLite) dış
+        # işlemi ancak ilk INSERT/UPDATE/DELETE'te başlatır. SAVEPOINT işlemin ilk komutu olursa RELEASE onu kalıcı
+        # yapar ve sonraki rollback sürüm kaydını geri alamaz. PostgreSQL'de bu sorun yoktur.
         petition.guncelleme_tarihi = simdi
+        db.flush()
+        # Sürüm kaydı; belgenin dosya_adi/dosya_yolu/yuklenme_tarihi alanlarını yeni sürüme çeker.
+        _surum_ekle(db, belge, kayit, current_user)
         db.commit()
     except HTTPException:
         db.rollback()
@@ -152,9 +177,7 @@ def belge_yukle(
             detail="Belge kaydedilemedi. Lütfen daha sonra tekrar deneyin.",
         )
 
-    # Veritabanı artık yeni dosyayı gösteriyor; eski dosya ancak şimdi silinir.
-    if eski_yol and eski_yol != yeni_yol:
-        dosyalar.dosyayi_sil(eski_yol)
+    # Önceki sürümlerin dosyaları silinmez (document_versions kaydı olan hiçbir dosya silinmemeli).
     db.refresh(belge)
     return belge
 

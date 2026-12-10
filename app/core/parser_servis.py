@@ -17,6 +17,7 @@ Hata sınıfları API tarafından HTTP kodlarına çevrilir:
 from dataclasses import dataclass
 from datetime import datetime
 from copy import deepcopy
+from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Optional
 
 from sqlalchemy import update
@@ -25,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.parser.sozlesme import HataKodu
 from app.core.ozet import HASH_YONTEMI, cikti_ozeti
-from app.core.parser_gorunum import DuzeltilmisGorunum, duzeltilebilir_alanlar, gorunum_olustur
+from app.core.parser_gorunum import GorunumHatasi, ParserGorunumu, analiz_gorunumu, gorunum_olustur
 from app.models import (
     BASARILI_ANALIZ_DURUMLARI, DUZELTILEBILIR_ALANLAR, AnalizDurumEnum, AyrismaDurumuEnum, DersKaynagiEnum,
     Document, DocumentVersion, DuzeltmeTuruEnum, ParserAnaliz, ParserDuzeltme, ParserHamCikti, ParserOnay, User,
@@ -225,59 +226,42 @@ def _kod_veya_ad_var(alanlar: Dict[str, Any]) -> bool:
     return bool(alanlar.get("ders_kodu")) or bool(alanlar.get("ders_adi"))
 
 
-def _durumla_dogrula_ve_uygula(g: DuzeltmeGirdisi, gorunum: DuzeltilmisGorunum) -> Dict[str, Any]:
-    """Düzeltmeyi, önceki düzeltmelerin uygulandığı görünüme göre denetler ve görünüme uygular. Veritabanına
-    yazılacak, servisin hesapladığı değerleri döner: `eski_deger` ve (ders_ekleme için) `ders_sirasi`."""
+def _durumla_dogrula_ve_uygula(g: DuzeltmeGirdisi, gorunum: ParserGorunumu) -> Dict[str, Any]:
+    """Düzeltmeyi, önceki düzeltmelerin uygulandığı görünüme göre denetler ve görünüme uygular. Sıra, tür ve durum
+    denetimlerini `parser_gorunum` yapar (`GorunumHatasi`); biçim denetimleri (kredi, uzunluk, boş liste, K3)
+    burada. Veritabanına yazılacak, servisin hesapladığı değerleri döner: `eski_deger` ve `ders_sirasi`."""
     t = g.tur
     yazilacak: Dict[str, Any] = {"eski_deger": None, "ders_sirasi": g.ders_sirasi}
     if t == DuzeltmeTuruEnum.ders_ekleme:
-        izinli = duzeltilebilir_alanlar(gorunum.belge_turu)
         for alan, deger in g.yeni_deger.items():
-            if alan not in izinli:
-                raise GecersizDuzeltme(f"Eklenen derste '{alan}' alanı bu belge türünde kullanılamaz.")
-            _deger_dogrula(alan, deger)
+            if alan in gorunum.alanlar:
+                _deger_dogrula(alan, deger)
         if not _kod_veya_ad_var(g.yeni_deger):
             raise GecersizDuzeltme("Eklenen derste ders_kodu veya ders_adi alanlarından en az biri dolu olmalıdır.")
-        yazilacak["ders_sirasi"] = gorunum.eklenen_ders_sayisi  # sıra, eklenme sırasından türetilir
-    elif t in (DuzeltmeTuruEnum.alan_duzeltme, DuzeltmeTuruEnum.ders_degil, DuzeltmeTuruEnum.ders_degil_geri_al):
-        d = gorunum.ders(g.ders_kaynagi, g.ders_sirasi)
-        if d is None:
-            raise GecersizDuzeltme(f"{g.ders_kaynagi.value} kaynaklı {g.ders_sirasi}. sırada ders yok.")
-        if t == DuzeltmeTuruEnum.alan_duzeltme:
-            if g.alan not in duzeltilebilir_alanlar(gorunum.belge_turu):
-                raise GecersizDuzeltme(f"'{g.alan}' alanı bu belge türünde düzeltilemez.")
-            if g.alan in ("ders_kodu", "ders_adi") and not _kod_veya_ad_var({**d.alanlar, g.alan: g.yeni_deger}):
+        yazilacak["ders_sirasi"] = len(gorunum.eklenen_dersler)  # sıra, eklenme sırasından türetilir
+    elif t == DuzeltmeTuruEnum.alan_duzeltme:
+        yazilacak["eski_deger"] = deepcopy(gorunum.guncel_deger(g.ders_kaynagi, g.ders_sirasi, g.alan))
+        if g.alan in ("ders_kodu", "ders_adi"):
+            d = gorunum.ders(g.ders_kaynagi, g.ders_sirasi)
+            if not _kod_veya_ad_var({**d.degerler, g.alan: g.yeni_deger}):
                 raise GecersizDuzeltme("Düzeltme sonrası dersin ders_kodu veya ders_adi alanlarından en az biri dolu olmalıdır.")
-            yazilacak["eski_deger"] = deepcopy(d.alanlar.get(g.alan))
-        elif t == DuzeltmeTuruEnum.ders_degil_geri_al and not d.ders_degil:
-            raise GecersizDuzeltme("Ders 'ders değil' olarak işaretli değil; yalnızca işaretli ders geri alınabilir.")
-    else:
-        u = gorunum.uyari(g.uyari_sirasi)
-        if u is None:
-            raise GecersizDuzeltme(f"{g.uyari_sirasi}. sırada ham çıktıda uyarı yok.")
-        if t == DuzeltmeTuruEnum.uyari_kapatma and not u.etkin:
-            raise GecersizDuzeltme(f"{g.uyari_sirasi}. uyarı zaten kapalı; yalnızca açık uyarı kapatılabilir.")
-        if t == DuzeltmeTuruEnum.uyari_acma and u.etkin:
-            raise GecersizDuzeltme(f"{g.uyari_sirasi}. uyarı zaten açık; yalnızca kapalı uyarı açılabilir.")
-    gorunum.uygula(t, ders_kaynagi=g.ders_kaynagi, ders_sirasi=yazilacak["ders_sirasi"], uyari_sirasi=g.uyari_sirasi,
-                   alan=g.alan, yeni_deger=g.yeni_deger)
+    kayit = SimpleNamespace(
+        tur=t, ders_kaynagi=g.ders_kaynagi, ders_sirasi=yazilacak["ders_sirasi"], uyari_sirasi=g.uyari_sirasi,
+        alan=g.alan, yeni_deger=deepcopy(g.yeni_deger), surum_no=None, id=None)
+    gorunum.uygula(kayit)
     return yazilacak
 
 
 def uyari_etkin_durumlari(db: Session, analiz_id: int) -> Dict[int, bool]:
-    """uyari_sirasi -> açık mı. Son `(surum_no, id)` kaydı belirler; kayıt yoksa uyarı açıktır (§3.4).
-    Yalnızca kaydı olan uyarılar döner; olmayanlar açıktır."""
-    durum: Dict[int, bool] = {}
-    kayitlar = (
-        db.query(ParserDuzeltme)
-        .filter(ParserDuzeltme.analysis_id == analiz_id,
-                ParserDuzeltme.tur.in_([DuzeltmeTuruEnum.uyari_kapatma, DuzeltmeTuruEnum.uyari_acma]))
-        .order_by(ParserDuzeltme.surum_no, ParserDuzeltme.id)
-        .all()
-    )
-    for k in kayitlar:
-        durum[k.uyari_sirasi] = k.tur == DuzeltmeTuruEnum.uyari_acma
-    return durum
+    """uyari_sirasi -> açık mı; yalnızca düzeltme kaydı olan uyarılar döner (olmayanlar açıktır, §3.4).
+    Hesap `parser_gorunum`dadır (tek kaynak); ham çıktısı olmayan analizde boş sözlük döner."""
+    try:
+        gorunum = analiz_gorunumu(db, analiz_id)
+    except GorunumHatasi as h:
+        if h.kod in ("ham_cikti_yok", "analiz_bulunamadi"):
+            return {}
+        raise
+    return {u.uyari_sirasi: u.acik for u in gorunum.uyarilar if u.son_duzeltme_id is not None}
 
 
 def _surum_kapisi(db: Session, analiz_id: int, beklenen: int, *, artir: bool) -> None:
@@ -324,9 +308,15 @@ def duzeltmeleri_kaydet(db: Session, analiz_id: int, beklenen_duzeltme_surumu: i
             raise GecersizDuzeltme("Ham çıktısı olmayan analizde düzeltme yapılamaz.")
         onceki = (db.query(ParserDuzeltme).filter(ParserDuzeltme.analysis_id == analiz_id)
                   .order_by(ParserDuzeltme.surum_no, ParserDuzeltme.id).all())
-        gorunum = gorunum_olustur(ham.cikti, ham.belge_turu, onceki)  # önceki kaydetmelerin durumu
+        try:
+            gorunum = gorunum_olustur(ham.cikti, onceki)  # önceki kaydetmelerin durumu
+        except GorunumHatasi as h:
+            raise GecersizDuzeltme(f"Analizin ham çıktısı düzeltme için kullanılamıyor: {h.mesaj}") from h
         for g in liste:
-            hesaplanan = _durumla_dogrula_ve_uygula(g, gorunum)
+            try:
+                hesaplanan = _durumla_dogrula_ve_uygula(g, gorunum)
+            except GorunumHatasi as h:
+                raise GecersizDuzeltme(h.mesaj) from h
             db.add(ParserDuzeltme(
                 analysis_id=analiz_id, surum_no=yeni_surum, tur=g.tur, ders_kaynagi=g.ders_kaynagi,
                 ders_sirasi=hesaplanan["ders_sirasi"], uyari_sirasi=g.uyari_sirasi, alan=g.alan,

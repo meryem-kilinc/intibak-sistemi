@@ -8,19 +8,23 @@ Veritabanındaki `dosya_yolu`, UPLOAD_DIR'a göre GÖRELİ yoldur (ör. "petitio
 sunucunun fiziksel yolu API yanıtlarında hiçbir zaman gösterilmez. Kullanıcının verdiği dosya adı
 yalnızca görüntüleme ve indirme adı olarak `dosya_adi` alanında tutulur, diskteki adda kullanılmaz.
 
+Yalnızca PDF yüklenebilir (ekip kararı: Parser yalnızca PDF okur). Önceden yüklenmiş JPG/PNG dosyaları
+silinmez ve doğru MIME türüyle indirilebilmeye devam eder (`INDIRME_MIME_TURLERI`).
+
 Ayarlar (ortam değişkenleri):
     UPLOAD_DIR   : Belgelerin saklandığı klasör (varsayılan: proje kökündeki uploads/;
                    göreli değerler proje köküne göre çözülür, mutlak yollar aynen kullanılır)
     MAX_DOSYA_MB : En büyük dosya boyutu, MB (varsayılan: 10)
 """
 
+import hashlib
 import logging
 import os
 import re
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from fastapi import UploadFile
 
@@ -30,13 +34,25 @@ PROJE_KOKU = Path(__file__).resolve().parent.parent.parent
 VARSAYILAN_MAX_DOSYA_MB = 10
 OKUMA_PARCASI = 1024 * 1024  # 1 MB
 
-# Uzantı -> (kabul edilen MIME türleri, dosyanın başındaki imza baytları, indirmede kullanılan MIME türü)
+# Yüklenebilen türler: uzantı -> (kabul edilen MIME türleri, dosyanın başındaki imza baytları)
 IZINLI_TURLER = {
-    ".pdf": ({"application/pdf"}, (b"%PDF-",), "application/pdf"),
-    ".jpg": ({"image/jpeg", "image/jpg", "image/pjpeg"}, (b"\xff\xd8\xff",), "image/jpeg"),
-    ".jpeg": ({"image/jpeg", "image/jpg", "image/pjpeg"}, (b"\xff\xd8\xff",), "image/jpeg"),
-    ".png": ({"image/png"}, (b"\x89PNG\r\n\x1a\n",), "image/png"),
+    ".pdf": ({"application/pdf"}, (b"%PDF-",)),
 }
+# İndirmede kullanılan MIME türü. JPG/PNG artık yüklenemez; yalnızca önceden yüklenmiş dosyalar için durur.
+INDIRME_MIME_TURLERI = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+}
+
+
+class KaydedilenDosya(NamedTuple):
+    """Diske yazılan dosyanın bilgileri (belge sürümü kaydı için)."""
+    dosya_adi: str      # Görüntüleme/indirme adı
+    dosya_yolu: str     # UPLOAD_DIR'a göre göreli yol
+    sha256: str         # İçeriğin SHA-256 özeti (64 karakter, küçük harfli onaltılık)
+    boyut_bayt: int
 
 
 class DosyaHatasi(Exception):
@@ -86,26 +102,25 @@ def guvenli_dosya_adi(ad: Optional[str]) -> str:
 def dosya_uzantisi(ad: str) -> str:
     uzanti = os.path.splitext(ad)[1].lower()
     if uzanti not in IZINLI_TURLER:
-        raise DosyaHatasi(415, "Yalnızca PDF, JPG, JPEG veya PNG dosyaları yüklenebilir.")
+        raise DosyaHatasi(415, "Yalnızca PDF dosyaları yüklenebilir.")
     return uzanti
 
 
 def indirme_mime_turu(dosya_yolu: str) -> str:
     uzanti = os.path.splitext(dosya_yolu)[1].lower()
-    return IZINLI_TURLER.get(uzanti, (None, None, "application/octet-stream"))[2]
+    return INDIRME_MIME_TURLERI.get(uzanti, "application/octet-stream")
 
 
-def dosyayi_kaydet(dosya: UploadFile, petition_id: int) -> tuple[str, str]:
-    """Yüklenen dosyayı doğrular ve diske kaydeder.
+def dosyayi_kaydet(dosya: UploadFile, petition_id: int) -> KaydedilenDosya:
+    """Yüklenen dosyayı doğrular, diske kaydeder ve SHA-256 özetini yazarken hesaplar.
 
     Dosya önce geçici bir adla yazılır, bütün kontroller geçince benzersiz adına taşınır;
-    böylece yarım veya geçersiz dosya hiçbir zaman kalıcı adla diskte bulunmaz.
-
-    Döner: (görüntüleme adı, UPLOAD_DIR'a göre göreli yol)
+    böylece yarım veya geçersiz dosya hiçbir zaman kalıcı adla diskte bulunmaz. Diskteki ad rastgeledir
+    (uuid4), sürüm numarasına bağlı değildir.
     """
     gorunen_ad = guvenli_dosya_adi(dosya.filename)
     uzanti = dosya_uzantisi(gorunen_ad)
-    izinli_mime, imzalar, _ = IZINLI_TURLER[uzanti]
+    izinli_mime, imzalar = IZINLI_TURLER[uzanti]
 
     mime = (dosya.content_type or "").split(";")[0].strip().lower()
     if mime not in izinli_mime:
@@ -120,6 +135,7 @@ def dosyayi_kaydet(dosya: UploadFile, petition_id: int) -> tuple[str, str]:
 
     boyut = 0
     bas = b""
+    ozet = hashlib.sha256()
     try:
         with open(gecici, "xb") as cikti:
             while True:
@@ -131,6 +147,7 @@ def dosyayi_kaydet(dosya: UploadFile, petition_id: int) -> tuple[str, str]:
                     raise DosyaHatasi(413, f"Dosya boyutu en fazla {sinir // (1024 * 1024)} MB olabilir.")
                 if len(bas) < 16:
                     bas += parca[: 16 - len(bas)]
+                ozet.update(parca)
                 cikti.write(parca)
             cikti.flush()
             os.fsync(cikti.fileno())
@@ -138,14 +155,14 @@ def dosyayi_kaydet(dosya: UploadFile, petition_id: int) -> tuple[str, str]:
         if boyut == 0:
             raise DosyaHatasi(422, "Boş dosya yüklenemez.")
         if not any(bas.startswith(imza) for imza in imzalar):
-            raise DosyaHatasi(415, "Dosya içeriği belirtilen türle (PDF, JPG veya PNG) uyuşmuyor.")
+            raise DosyaHatasi(415, "Dosya içeriği PDF değil.")
 
         os.replace(gecici, hedef)
     finally:
         if gecici.exists():
             gecici.unlink()
 
-    return gorunen_ad, hedef.relative_to(yukleme_dizini()).as_posix()
+    return KaydedilenDosya(gorunen_ad, hedef.relative_to(yukleme_dizini()).as_posix(), ozet.hexdigest(), boyut)
 
 
 def dosya_yolunu_coz(dosya_yolu: str) -> Optional[Path]:

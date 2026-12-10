@@ -25,6 +25,9 @@ Tahmin yapılmaz:
     - Sütun düzeni bilinmeyen metin satırlarında sayıların hangisinin kredi olduğu varsayılmaz.
     - Ondalıklı kredi kabul edilmez (null + `ondalikli_kredi`).
 Öğrenci adı, numarası ve TC kimlik numarası hiçbir alana ve kanıta alınmaz.
+
+Belge türü: Hiçbir derste not yoksa ve belgede AGNO'ya benzeyen hiçbir satır yoksa (ör. transkript diye yüklenen
+ders kataloğu) çıktı `basarisiz` + `belge_turu_uyumsuz` olur. AGNO satırı olan belge, notlar okunamasa da kısmidir.
 """
 
 import logging
@@ -1275,6 +1278,11 @@ class _Ayristirici:
 
         if not self.dersler:
             return basarisiz_cikti(HataKodu.ders_bulunamadi)
+        # Hiçbir derste not yok ve belgede AGNO'ya benzeyen tek satır bile yoksa belge transkript değildir
+        # (ör. transkript diye yüklenen ders kataloğu): notsuz "kısmi" sonuç yerine başarısız. Notları okunamayan
+        # ama AGNO satırı olan gerçek transkript kısmi kalır; hoca düzeltebilir.
+        if not agno_adaylari and all(d.not_ is None for d in self.dersler):
+            return basarisiz_cikti(HataKodu.belge_turu_uyumsuz)
 
         secilen, agno_uyarisi, agno_uyari_sayfasi = _agno_sec(agno_adaylari)
         agno = secilen.deger if secilen else None

@@ -4,7 +4,7 @@ import pytest
 
 from app.agents.parser.sozlesme import HataKodu
 from app.core import parser_servis as servis
-from app.core.parser_gorunum import analiz_gorunumu, gorunum_olustur
+from app.core.parser_gorunum import analiz_gorunumu
 from app.models import (
     AnalizDurumEnum, AyrismaDurumuEnum, DersKaynagiEnum, DosyaTurEnum, DuzeltmeTuruEnum, ParserAnaliz,
     ParserDuzeltme, ParserHamCikti,
@@ -15,10 +15,10 @@ from test_parser_veritabani import _belge, _dilekce, _kullanici
 HAM, EKLENEN = DersKaynagiEnum.ham, DersKaynagiEnum.eklenen
 D = DuzeltmeTuruEnum
 UYARI = {"kod": "agno_bulunamadi", "mesaj": "m"}
-TRANSKRIPT = {"sozlesme_surumu": "1.1", "uyarilar": [dict(UYARI), dict(UYARI)],
+TRANSKRIPT = {"sozlesme_surumu": "1.1", "belge_turu": "transkript", "uyarilar": [dict(UYARI), dict(UYARI)],
               "dersler": [{"ders_kodu": "BM101", "ders_adi": "Programlama I", "yerel_kredi": 4, "not": "AA"},
                           {"ders_adi": "Fizik", "yerel_kredi": 3, "not": "BB"}]}
-PAKET = {"sozlesme_surumu": "1.1", "uyarilar": [],
+PAKET = {"sozlesme_surumu": "1.1", "belge_turu": "ders_bilgi_paketi", "uyarilar": [],
          "dersler": [{"ders_kodu": "BIL101", "ders_adi": "Algoritma", "yerel_kredi": 4,
                       "haftalik_konular": ["Dizi", "Döngü"], "ders_aciklamasi": "x"}]}
 
@@ -311,44 +311,42 @@ class TestDersDegil:
         reddedilir(db_session, a, hoca, servis.DuzeltmeGirdisi(tur=D.ders_degil_geri_al))
 
 
-# ── Düzeltilmiş görünüm ──────────────────────────────────────────────────────────────
+# ── Ham çıktı ve görünümle ilişki (görünümün kendi testleri tests/test_parser_gorunum.py'de) ───────────
 
-class TestGorunum:
-    def test_ham_cikti_artı_duzeltmeler(self, db_session):
-        a, hoca = hazir(db_session)
-        kaydet(db_session, a, hoca, alan(0, "yerel_kredi", 5), ekle(ders_adi="Kimya", yerel_kredi=3),
-               uyari(D.uyari_kapatma, 1))
-        kaydet(db_session, a, hoca, ders_degil(1), alan(0, "yerel_kredi", 6))
-        g = analiz_gorunumu(db_session, a.id)
-        assert g.belge_turu == "transkript"
-        assert [(d.kaynak, d.sira) for d in g.dersler] == [(HAM, 0), (HAM, 1), (EKLENEN, 0)]
-        assert g.dersler[0].alanlar["yerel_kredi"] == 6 and g.dersler[0].duzeltilen_alanlar == ["yerel_kredi"]
-        assert g.dersler[1].ders_degil and not g.dersler[0].ders_degil
-        assert g.dersler[2].alanlar == {"ders_adi": "Kimya", "yerel_kredi": 3}
-        assert [u.etkin for u in g.uyarilar] == [True, False]
-
+class TestGorunumIliskisi:
     def test_ham_cikti_degismez(self, db_session):
         a, hoca = hazir(db_session)
         kaydet(db_session, a, hoca, alan(0, "yerel_kredi", 5))
         ham = db_session.query(ParserHamCikti).one()
         assert ham.cikti["dersler"][0]["yerel_kredi"] == 4
 
-    def test_gorunum_ham_ciktiyi_kirletmez(self):
-        cikti = {"dersler": [{"ders_adi": "A", "haftalik_konular": ["x"]}], "uyarilar": []}
-        g = gorunum_olustur(cikti, "ders_bilgi_paketi", [])
-        g.dersler[0].alanlar["haftalik_konular"].append("y")
-        assert cikti["dersler"][0]["haftalik_konular"] == ["x"]
+    def test_kaydedilen_duzeltmeler_gorunume_yansir(self, db_session):
+        a, hoca = hazir(db_session)
+        kaydet(db_session, a, hoca, alan(0, "yerel_kredi", 5), ekle(ders_adi="Kimya", yerel_kredi=3),
+               uyari(D.uyari_kapatma, 1))
+        kaydet(db_session, a, hoca, ders_degil(1), alan(0, "yerel_kredi", 6))
+        g = analiz_gorunumu(db_session, a.id)
+        assert g.ders(HAM, 0).degerler["yerel_kredi"] == 6
+        assert g.ders(HAM, 1).ders_degil and not g.ders(HAM, 0).ders_degil
+        assert g.ders(EKLENEN, 0).degerler["ders_adi"] == "Kimya"
+        assert [u.acik for u in g.uyarilar] == [True, False]
+        assert g.duzeltme_surumu == 2
 
-    def test_ham_cikti_yoksa_none(self, db_session):
-        hoca = _kullanici(db_session, "hoca@ksu.edu.tr")
-        _, surum = _belge(db_session, _dilekce(db_session), DosyaTurEnum.transkript)
-        a = servis.analiz_olustur(db_session, surum.id, hoca)
-        db_session.commit()
-        assert analiz_gorunumu(db_session, a.id) is None
+    def test_eski_deger_gorunumun_guncel_degeridir(self, db_session):
+        a, hoca = hazir(db_session)
+        kaydet(db_session, a, hoca, alan(0, "yerel_kredi", 5))
+        g = analiz_gorunumu(db_session, a.id)
+        assert g.guncel_deger(HAM, 0, "yerel_kredi") == 5
+        kaydet(db_session, a, hoca, alan(0, "yerel_kredi", 6))
+        assert db_session.query(ParserDuzeltme).order_by(ParserDuzeltme.id).all()[-1].eski_deger == 5
 
-    def test_ham_cikti_olmayan_analizde_duzeltme_ret(self, db_session, monkeypatch):
+    def test_ham_cikti_olmayan_analizde_duzeltme_ret(self, db_session):
         """Başarılı durumda ama ham çıktısız bir analiz (tutarsız veri) düzeltme kabul etmez."""
         a, hoca = hazir(db_session)
         db_session.query(ParserHamCikti).delete(synchronize_session=False)
         db_session.commit()
+        reddedilir(db_session, a, hoca, alan(0, "yerel_kredi", 3))
+
+    def test_bozuk_ham_cikti_duzeltmeyi_reddeder_hata_firlatmaz(self, db_session):
+        a, hoca = hazir(db_session, {"belge_turu": "bilinmeyen", "dersler": []})
         reddedilir(db_session, a, hoca, alan(0, "yerel_kredi", 3))

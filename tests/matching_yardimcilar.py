@@ -40,7 +40,8 @@ def onayli_belge(db, p, tur, hoca, durum=AyrismaDurumuEnum.tamamlandi):
     db.flush()
     a = servis.analiz_olustur(db, surum.id, hoca)
     servis.analizi_baslat(db, a)
-    servis.analizi_basarili_bitir(db, a, cikti=CIKTI_P, belge_turu=tur.value, parser_surumu="p-0.1",
+    ham_cikti = dict(CIKTI_P, belge_turu="transkript" if tur == DosyaTurEnum.transkript else "ders_bilgi_paketi")
+    servis.analizi_basarili_bitir(db, a, cikti=ham_cikti, belge_turu=tur.value, parser_surumu="p-0.1",
                                   sozlesme_surumu="1.1", ayrisma_durumu=durum)
     servis.onay_ver(db, a.id, hoca, 0)
     return belge, surum, a

@@ -480,6 +480,9 @@ class MatchingCalistirmaAnalizi(Base):
         UniqueConstraint("calistirma_id", "analiz_id", name="uq_matching_run_analyses_analiz"),
         UniqueConstraint("calistirma_id", "rol", name="uq_matching_run_analyses_rol"),
         CheckConstraint("onaylanan_duzeltme_surumu >= 0", name="ck_matching_run_analyses_surum"),
+        # PostgreSQL yabancı anahtar sütununa kendiliğinden indeks açmaz; parser_analyses silinirken/kontrol
+        # edilirken bu tablo taranmasın.
+        Index("ix_matching_run_analyses_analiz_id", "analiz_id"),
     )
 
     calistirma = relationship("MatchingCalistirma", back_populates="analizler")

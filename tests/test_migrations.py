@@ -119,3 +119,13 @@ def test_0007_hedef_ders_adi_300(ayar):
     sutunlar = {c["name"]: getattr(c["type"], "length", None)
                 for c in inspect(create_engine(url)).get_columns("petition_courses")}
     assert sutunlar["hedef_ders_adi"] == 200 and sutunlar["kaynak_ders_adi"] == 300
+
+
+def test_0008_analiz_indeksi(ayar):
+    cfg, url = ayar
+    command.upgrade(cfg, "head")
+    ind = {i["name"] for i in inspect(create_engine(url)).get_indexes("matching_run_analyses")}
+    assert "ix_matching_run_analyses_analiz_id" in ind
+    command.downgrade(cfg, "0007")
+    ind = {i["name"] for i in inspect(create_engine(url)).get_indexes("matching_run_analyses")}
+    assert "ix_matching_run_analyses_analiz_id" not in ind

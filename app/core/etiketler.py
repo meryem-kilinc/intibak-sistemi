@@ -84,10 +84,12 @@ def karar_coz(deger: Union[str, KararEnum, None]) -> Optional[KararEnum]:
 
 
 # ── Belge türleri ─────────────────────────────────────────────────────────────
-# Frontend belge anahtarları: 'transkript' ve 'ders_icerikleri' (backend: DosyaTurEnum.ders_icerigi).
+# Frontend belge anahtarları: 'transkript', 'ders_icerikleri' (backend: DosyaTurEnum.ders_icerigi; kaynak
+# üniversite ders paketi) ve 'hedef_ders_icerikleri' (backend: DosyaTurEnum.hedef_ders_icerigi; KSÜ hedef paketi).
 BELGE_TURU_KODLARI = {
     DosyaTurEnum.transkript: "transkript",
     DosyaTurEnum.ders_icerigi: "ders_icerikleri",
+    DosyaTurEnum.hedef_ders_icerigi: "hedef_ders_icerikleri",
 }
 
 _BELGE_TURU_GIRISLERI = {}

@@ -193,6 +193,7 @@ class DuzeltmeTuruEnum(str, enum.Enum):
     alan_duzeltme = "alan_duzeltme"
     ders_ekleme = "ders_ekleme"
     ders_degil = "ders_degil"
+    ders_degil_geri_al = "ders_degil_geri_al"
     uyari_kapatma = "uyari_kapatma"
     uyari_acma = "uyari_acma"
 
@@ -345,7 +346,7 @@ class ParserDuzeltme(Base):
             name="ck_parser_corrections_ders_ekleme",
         ),
         CheckConstraint(
-            "tur <> 'ders_degil' OR (ders_kaynagi IS NOT NULL AND ders_sirasi IS NOT NULL)",
+            "tur NOT IN ('ders_degil', 'ders_degil_geri_al') OR (ders_kaynagi IS NOT NULL AND ders_sirasi IS NOT NULL)",
             name="ck_parser_corrections_ders_degil",
         ),
         CheckConstraint(

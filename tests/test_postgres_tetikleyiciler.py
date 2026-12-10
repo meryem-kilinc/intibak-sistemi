@@ -531,3 +531,59 @@ def test_0009_hedef_ders_icerigi_enum_degeri(pg_yonetici, monkeypatch):
         motor.dispose()
     finally:
         _sil(pg_yonetici, ad)
+
+
+def test_0010_ders_degil_geri_al_kisitlari(pg_yonetici, monkeypatch):
+    """0010: CHECK genişler; geri alma kaydı yazılabilir. Downgrade bu türde kayıt varsa durur, yoksa eski
+    kısıtları getirir (eski sürümde geri alma türü reddedilir) ve tekrar upgrade çalışır."""
+    from test_parser_duzeltme_denetimleri import ders_degil, geri_al, hazir as parser_hazir, kaydet
+    ad, url = _gecici_veritabani(pg_yonetici)
+    try:
+        cfg = _alembic(url, monkeypatch)
+        command.upgrade(cfg, "head")
+        motor = create_engine(url)
+        oturum = sessionmaker(bind=motor)()
+        for bilgi in TEST_KULLANICILARI.values():
+            oturum.add(models.User(sifre_hash=get_password_hash(TEST_SIFRE), **bilgi))
+        oturum.commit()
+        a, hoca = parser_hazir(oturum)
+        kaydet(oturum, a, hoca, ders_degil(0))
+        kaydet(oturum, a, hoca, geri_al(0))
+        assert oturum.query(models.ParserDuzeltme).filter_by(tur=models.DuzeltmeTuruEnum.ders_degil_geri_al).count() == 1
+        oturum.close()
+
+        with pytest.raises(Exception, match="ders_degil_geri_al"):
+            command.downgrade(cfg, "0009")
+        with motor.begin() as b:   # kayıtlar değişmez tetikleyicili; analizi silmek düzeltmeleri de siler (CASCADE)
+            b.execute(text("DELETE FROM parser_analyses"))
+        command.downgrade(cfg, "0009")
+
+        oturum = sessionmaker(bind=motor)()
+        for bilgi in TEST_KULLANICILARI.values():
+            if not oturum.query(models.User).filter_by(email=bilgi["email"]).first():
+                oturum.add(models.User(sifre_hash=get_password_hash(TEST_SIFRE), **bilgi))
+        oturum.commit()
+        a, hoca = parser_hazir(oturum)
+        with pytest.raises(DBAPIError):     # eski şema: sütun 13 karakter ve CHECK'te geri alma türü yok
+            oturum.add(models.ParserDuzeltme(analysis_id=a.id, surum_no=1, tur=models.DuzeltmeTuruEnum.ders_degil_geri_al,
+                                             ders_kaynagi=models.DersKaynagiEnum.ham, ders_sirasi=0))
+            oturum.flush()
+        oturum.rollback()
+        oturum.close()
+        command.upgrade(cfg, "head")
+        motor.dispose()
+    finally:
+        _sil(pg_yonetici, ad)
+
+
+def test_duzeltme_denetimleri_postgresql(db_session):
+    """Servis denetimleri PostgreSQL'de de aynı: sıra sınırı, gerçek eski_deger (JSONB gidiş dönüş), geri alma."""
+    from test_parser_duzeltme_denetimleri import alan, ders_degil, ekle, geri_al, hazir as parser_hazir, kaydet, reddedilir
+    a, hoca = parser_hazir(db_session)
+    kaydet(db_session, a, hoca, alan(0, "yerel_kredi", 5), ekle(ders_adi="Çğıöşü", yerel_kredi=3))
+    kaydet(db_session, a, hoca, alan(0, "yerel_kredi", 6, eski_deger=999), ders_degil(1))
+    k = db_session.query(models.ParserDuzeltme).filter_by(alan="yerel_kredi").order_by(models.ParserDuzeltme.id).all()
+    assert [(x.eski_deger, x.yeni_deger) for x in k] == [(4, 5), (5, 6)]
+    reddedilir(db_session, a, hoca, alan(2, "yerel_kredi", 1))
+    reddedilir(db_session, a, hoca, geri_al(0))
+    kaydet(db_session, a, hoca, geri_al(1))

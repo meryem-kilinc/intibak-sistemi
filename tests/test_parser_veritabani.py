@@ -26,7 +26,9 @@ from app.models import (
 )
 
 SHA = "a" * 64
-CIKTI = {"sozlesme_surumu": "1.1", "dersler": [{"ders_adi": "Programlama İ", "yerel_kredi": 4}], "guven": 0.95}
+UYARI = {"kod": "agno_bulunamadi", "mesaj": "AGNO bulunamadı."}
+CIKTI = {"sozlesme_surumu": "1.1", "dersler": [{"ders_adi": "Programlama İ", "yerel_kredi": 4}], "guven": 0.95,
+         "uyarilar": [dict(UYARI), dict(UYARI), dict(UYARI)]}
 
 
 # ── Yardımcılar ──────────────────────────────────────────────────────────────────

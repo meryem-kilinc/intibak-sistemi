@@ -135,12 +135,13 @@ def test_0009_sqlite_icin_bos_ve_geri_alinabilir(ayar):
     """SQLite'ta tür VARCHAR'dır, 0009'un yapacağı bir şey yoktur; zincir yine de head=0009 ve iki yönlü çalışır."""
     from alembic.script import ScriptDirectory
     cfg, url = ayar
-    assert ScriptDirectory.from_config(cfg).get_current_head() == "0009"
-    command.upgrade(cfg, "head")
+    assert ScriptDirectory.from_config(cfg).get_current_head() == "0010"
+    command.upgrade(cfg, "0009")
     motor = create_engine(url)
     with motor.begin() as b:
         assert b.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0009"
     command.downgrade(cfg, "0008")
+    command.upgrade(cfg, "head")
     command.upgrade(cfg, "head")
     # Yeni tür SQLite'ta da kaydedilebilir
     from sqlalchemy.orm import sessionmaker
@@ -158,3 +159,33 @@ def test_0009_sqlite_icin_bos_ve_geri_alinabilir(ayar):
     oturum.commit()
     assert oturum.query(models.Document).one().tur is models.DosyaTurEnum.hedef_ders_icerigi
     oturum.close()
+
+
+def test_0010_ders_degil_geri_al_kisiti(ayar):
+    """0010 sonrası 'ders_degil_geri_al' türü yazılabilir; downgrade veri varsa durur, yoksa eski kısıta döner."""
+    from sqlalchemy.exc import IntegrityError
+    cfg, url = ayar
+    command.upgrade(cfg, "head")
+    motor = create_engine(url)
+
+    def ekle(tur, kaynagi="'ham'", sira="0"):
+        with motor.begin() as b:
+            b.execute(text("PRAGMA foreign_keys=OFF"))
+            b.execute(text(
+                "INSERT INTO parser_corrections (analysis_id, surum_no, tur, ders_kaynagi, ders_sirasi, duzeltme_tarihi) "
+                f"VALUES (1, 1, '{tur}', {kaynagi}, {sira}, '2026-01-01')"))
+
+    ekle("ders_degil_geri_al")
+    with pytest.raises(IntegrityError):               # ders_kaynagi ve ders_sirasi zorunlu
+        ekle("ders_degil_geri_al", kaynagi="NULL")
+    with pytest.raises(IntegrityError):
+        ekle("ders_degil_geri_al", sira="NULL")
+    with pytest.raises(Exception, match="ders_degil_geri_al"):
+        command.downgrade(cfg, "0009")
+    with motor.begin() as b:
+        b.execute(text("DELETE FROM parser_corrections"))
+    command.downgrade(cfg, "0009")
+    with pytest.raises(IntegrityError):
+        ekle("ders_degil_geri_al")
+    command.upgrade(cfg, "head")
+    ekle("ders_degil_geri_al")

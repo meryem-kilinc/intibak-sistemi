@@ -18,7 +18,7 @@ from app.models import (
     MatchingRolEnum, ParserAnaliz, Petition, PetitionCourse, RolEnum,
 )
 from matching_yardimcilar import (
-    AYARLAR, GEREKLI, analizler, calistirma, cikti, dilekce, hazir, kullanici, onayli_belge, sonuc_satiri, tamamla,
+    AYARLAR, gercek_cikti_kur, GEREKLI, analizler, calistirma, cikti, dilekce, hazir, kullanici, onayli_belge, sonuc_satiri, tamamla,
 )
 
 D = MatchingDurumEnum
@@ -352,6 +352,22 @@ class TestTamamlama:
         with pytest.raises(ms.CalistirmaTamamlanamaz):
             ms.calistirmayi_tamamla(db_session, c, girdi, analizler(h))
         self._hicbir_sey_yazilmadi(db_session, c)
+
+    def test_gercek_eslestir_ciktisi(self, db_session):
+        """Matching ekibinin `eslestir()` çıktısı örneği (tests/veri): 3 değerlendirilen + 1 manuel inceleme."""
+        import copy
+        h, c, girdi = gercek_cikti_kur(db_session)
+        kopya = copy.deepcopy(girdi)
+        tamamla(db_session, h, c, girdi)
+        assert girdi == kopya and c.cikti == kopya and c.cikti_sha256 == cikti_ozeti(kopya)
+        satirlar = db_session.query(MatchingCiftSonucu).order_by(MatchingCiftSonucu.id).all()
+        assert [(x.sonuc_turu.value, x.oneri.value if x.oneri else None) for x in satirlar] == [
+            ("degerlendirildi", "kabul"), ("degerlendirildi", "belirsiz"), ("degerlendirildi", "ret"),
+            ("manuel_inceleme", None)]
+        assert satirlar[0].icerik_benzerligi == 0.8123 and satirlar[0].icerik_ciktilar == 0.7969
+        assert satirlar[1].belirsizlik_nedenleri == ["ders_numarasi_farkli"] and satirlar[1].uyarilar == ["kaynak_icerik_yok"]
+        assert satirlar[2].delta_k == -2 and satirlar[2].ad_benzerligi is None
+        assert satirlar[3].kaynak_analiz_id is None and satirlar[3].manuel_inceleme_nedeni == "kaynak_transkriptte_yok"
 
     def test_manuel_inceleme_satiri(self, db_session):
         h = hazir(db_session)

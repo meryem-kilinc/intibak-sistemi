@@ -92,3 +92,28 @@ def tamamla(db, h, c, c_ozel=None):
     ms.calistirmayi_tamamla(db, c, c_ozel or cikti(h, c), analizler(h))
     db.commit()
     return c
+
+
+def gercek_cikti_kur(db):
+    """Matching ekibinin `eslestir()` örnek çıktısını (tests/veri) bu veritabanındaki gerçek kimliklere eşler.
+
+    Dönüş: (hazir sözlüğü, isleniyor çalıştırma, eşlenmiş cikti sözlüğü)."""
+    import copy
+    import json
+    from pathlib import Path
+
+    ornek = json.loads((Path(__file__).parent / "veri" / "matching_ornek_cikti.json").read_text("utf-8"))
+    h = hazir(db, kodlar=[("BLM 101", "BIL101"), ("MAT101", "GM102"), ("FIZ101", "GM111"), ("ZZ-9", "YY-9")])
+    c = calistirma(db, h)
+    pc = {11 + i: g["petition_course_id"] for i, g in enumerate(c.girdi_ciftleri)}
+    analiz = {10: h["kaynak"].id, 30: h["hedef"].id}
+    girdi = copy.deepcopy(ornek)
+    girdi["petition_id"] = h["p"].id
+    for b in girdi["belgeler"]:
+        b["analiz_id"] = analiz.get(b["analiz_id"], b["analiz_id"])
+    for r in girdi["sonuclar"]:
+        r["petition_course_id"] = pc[r["petition_course_id"]]
+        for ref in ("kaynak_ders_ref", "hedef_ders_ref"):
+            if r[ref]:
+                r[ref]["analiz_id"] = analiz[r[ref]["analiz_id"]]
+    return h, c, girdi

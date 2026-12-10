@@ -25,7 +25,7 @@ from app.core.ozet import cikti_ozeti
 from app.core.security import get_password_hash
 from app.models import MatchingDurumEnum as D
 from conftest import TEST_KULLANICILARI, TEST_SIFRE
-from matching_yardimcilar import analizler, calistirma, cikti, hazir, tamamla
+from matching_yardimcilar import analizler, calistirma, cikti, gercek_cikti_kur, hazir, tamamla
 
 KOK = Path(__file__).resolve().parent.parent
 ADRES = os.environ.get("TEST_POSTGRES_URL")
@@ -216,6 +216,22 @@ def test_servis_tam_akis_postgresql(db_session):
     db_session.expire_all()
     assert c.durum == D.tamamlandi and c.cikti == girdi and c.cikti_sha256 == cikti_ozeti(girdi)
     assert db_session.execute(text("SELECT count(*) FROM matching_pair_results")).scalar() == 2
+
+
+def test_gercek_eslestir_ciktisi_postgresql(db_session):
+    """Matching ekibinin gerçek `eslestir()` örneği: JSONB'ye yazılır, düzleştirilir, tetikleyicilere takılmaz."""
+    import copy
+    h, c, girdi = gercek_cikti_kur(db_session)
+    kopya = copy.deepcopy(girdi)
+    tamamla(db_session, h, c, girdi)
+    db_session.expire_all()
+    assert c.cikti == kopya and c.cikti_sha256 == cikti_ozeti(kopya)
+    satirlar = db_session.execute(text(
+        "SELECT sonuc_turu, oneri, kaynak_analiz_id, icerik_ciktilar, belirsizlik_nedenleri "
+        "FROM matching_pair_results ORDER BY id")).all()
+    assert [(x[0], x[1]) for x in satirlar] == [("degerlendirildi", "kabul"), ("degerlendirildi", "belirsiz"),
+                                                ("degerlendirildi", "ret"), ("manuel_inceleme", None)]
+    assert satirlar[0][3] == 0.7969 and satirlar[1][4] == ["ders_numarasi_farkli"] and satirlar[3][2] is None
 
 
 def test_basarisiz_yap_geri_alinirsa_ikisi_birlikte_geri_alinir(db_session):

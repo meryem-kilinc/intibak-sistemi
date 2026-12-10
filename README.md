@@ -276,17 +276,38 @@ JWT_ALGORITHM=HS256
 - `UPLOAD_DIR` ve `MAX_DOSYA_MB` isteğe bağlıdır; verilmezse belgeler proje kökündeki `uploads/` klasörüne kaydedilir ve dosya boyutu en fazla 10 MB olabilir. Göreli `UPLOAD_DIR` (ör. `./uploads`) uygulamanın başlatıldığı klasöre değil proje köküne göre çözülür; mutlak yol aynen kullanılır.
 - Yukarıdakiler yalnızca örnek değerlerdir. `.env` dosyası `.gitignore` ile hariç tutulur; gerçek şifreler ve gizli anahtarlar GitHub'a gönderilmemelidir.
 
-### 4. Tabloların Oluşturulması ve Seed Verilerinin Yüklenmesi
-Yerel PostgreSQL servisiniz çalışır durumdayken:
+### 4. Veritabanı Şemasının Kurulması (Alembic) ve Seed Verilerinin Yüklenmesi
+Şema Alembic migration'larıyla kurulur; uygulama ve `seed.py` tablo oluşturmaz. Yerel PostgreSQL servisiniz çalışırken ve `.env` içindeki `DATABASE_URL` doğru (boş) veritabanını gösterirken:
 ```bash
+alembic upgrade head
 python seed.py
 ```
-Bu script tabloları oluşturur ve şu test kullanıcılarını ekler (tüm şifreler: `123456`):
+`alembic upgrade head` tabloları kurar. `seed.py` tablolar yoksa *"Tablolar bulunamadı. Önce `alembic upgrade head` çalıştırın."* hatası verir; ardından şu test kullanıcılarını ekler (tüm şifreler: `123456`):
 - **Öğrenci:** `ogrenci@ksu.edu.tr`
 - **Hoca:** `hoca@ksu.edu.tr`
 - **Öğrenci İşleri:** `oidb@ksu.edu.tr`
 
-> ⚠️ **Model güncellemesi notu:** `seed.py`, veritabanında kullanıcı varsa çalışmaz ve `create_all` mevcut tablolara yeni sütun/enum değeri eklemez. Modeller (yeni alanlar, `documents` tablosu, yeni `DurumEnum` değerleri) güncellendiği için eski bir geliştirme veritabanı kullanıyorsanız veritabanını sıfırlayıp `python seed.py` komutunu yeniden çalıştırmanız gerekir.
+`seed.py`, veritabanında kullanıcı varsa seed'i atlar.
+
+> ⚠️ **Mevcut bir veritabanını devralma (veritabanı sıfırlanmaz):** `create_all` ile kurulmuş, verisi olan bir veritabanında `alembic upgrade head` **doğrudan çalıştırılmaz**. Önce şemanın `0001` baseline'ı ile uyumu kanıtlanmalı, sonra `alembic stamp 0001` ile işaretlenmelidir:
+> 1. Yedek alın (`pg_dump -Fc <veritabani> > yedek.dump`) ve yedeğin geri yüklenebildiğini ayrı bir veritabanında deneyin.
+> 2. Yedekten bir **kopya** veritabanı kurun; sonraki denemeleri yalnızca kopyada yapın.
+> 3. Boş bir veritabanında `alembic upgrade 0001` çalıştırın ve ikisinin `pg_dump --schema-only --no-owner` çıktılarını karşılaştırın. `alembic-baseline` etiketindeki kodla kopyaya `alembic stamp 0001` vurup `alembic check` çalıştırın: çıktı *"No new upgrade operations detected."* olmalı.
+> 4. Fark varsa damga vurmayın; farkları kopyada tekrar çalıştırılabilir (idempotent) SQL ile giderip kontrolü yeniden yapın.
+> 5. Her tablo için satır sayısı ve sıralı satırların `md5` özetini işlemden önce ve sonra karşılaştırın; aynı olmalıdır.
+>
+> Yalnızca bu kontroller temiz bittiyse gerçek veritabanına, taze bir yedekten sonra `alembic stamp 0001` ve ardından `alembic upgrade head` uygulanır. Verisi gerekmeyen bir **geliştirme** veritabanı için alternatif: boş yeni bir veritabanı kurup `alembic upgrade head` çalıştırmak.
+
+#### Alembic kullanımı
+`alembic/env.py` bağlantı adresini **yalnızca** `DATABASE_URL` ortam değişkeninden alır (kabuktan verilen değer `.env`'dekini ezer) ve her çalıştırmada hedef sunucu ile veritabanı adını ekrana yazar; çalıştırmadan önce bunu kontrol edin.
+```bash
+alembic current                                   # veritabanının hangi revizyonda olduğu
+alembic upgrade head                              # son sürüme getir
+alembic downgrade -1                              # bir revizyon geri al
+alembic revision --autogenerate --rev-id 0006 -m "aciklama"   # modelden yeni migration üret, sonra elle gözden geçir
+alembic check                                     # model ile veritabanı arasında fark var mı
+```
+Migration'lar elle gözden geçirilir; PostgreSQL'e özgü adımlar (tetikleyici, düzenli ifade kısıtı) yalnızca `op.get_bind().dialect.name == "postgresql"` iken çalışır. Gerçek veritabanında her işlemden önce yedek alın.
 
 ### 5. Backend Sunucusunu Başlatma
 ```bash
@@ -341,6 +362,14 @@ Parser testleri gerçek belge kullanmaz; test PDF'leri `tests/pdf_uretici.py` il
 - `tests/conftest.py`, uygulama yüklenmeden önce `DATABASE_URL` değerini SQLite'a yönlendirir. Bu nedenle yerel `.env` dosyasında gerçek PostgreSQL adresi tanımlı olsa bile testler PostgreSQL'e bağlanmaz ve oradaki kayıtları **değiştirmez**.
 - PostgreSQL servisinin çalışıyor olması gerekmez.
 
+#### PostgreSQL testleri (isteğe bağlı, tetikleyiciler için)
+`tests/test_postgres_tetikleyiciler.py`, PostgreSQL'e özgü davranışları (değişmezlik tetikleyicileri, regex kısıtı, JSONB, bileşik FK, gerçek işlem geri alma, migration zinciri) sınar. Test **kendi geçici veritabanını** oluşturup siler; mevcut veritabanlarına dokunmaz. Sunucuya bağlanılabilen herhangi bir veritabanı adresi verilir:
+```bash
+TEST_POSTGRES_URL=postgresql://kullanici@localhost:5432/postgres python -m pytest tests/test_postgres_tetikleyiciler.py -rs
+ZORUNLU_POSTGRES=1 TEST_POSTGRES_URL=... python -m pytest tests/test_postgres_tetikleyiciler.py   # atlanırsa BAŞARISIZ olur
+```
+`TEST_POSTGRES_URL` yoksa bu testler atlanır; sonuç raporunda "skipped" sayısı ayrıca belirtilmelidir.
+
 ---
 
 ## 📋 Test Durumu
@@ -388,7 +417,7 @@ Parser testleri gerçek belge kullanmaz; test PDF'leri `tests/pdf_uretici.py` il
    - *Çözüm için:* `PetitionCreate` ve `PetitionResponse` şemalarına alanların eklenmesi, `create_petition` endpoint'inde kaydedilmesi ve frontend'in (`src/services/petition.js` → `createDilekce`) bu alanları göndermesi gerekir. Başvuru tarihi için mevcut `olusturma_tarihi` alanı da kullanılabilir.
 2. **"Ek Bilgi İste" = `iade_edildi`:** Ayrı bir "eksik bilgi" durumu yoktur. Veritabanında `iade_edildi`, API ve arayüzde `Ek Bilgi İstendi` olarak görünür (bkz. [Dilekçe Durum Değerleri](#dilekçe-durum-değerleri-durumenum)). Öğrenci ek belge yükledikten sonra dilekçenin durumu otomatik değişmez; öğretim elemanı değerlendirmeye kaldığı yerden devam eder.
 3. **Hoca ataması yok:** Her `hoca` kullanıcısı bütün dilekçeleri görebilir, değerlendirebilir ve belgelerini indirebilir. Dilekçenin belirli bir öğretim elemanına/komisyona atanması sonraki aşamaya bırakılmıştır.
-4. **Veritabanı şeması değişiklikleri (migration yok):** Tablolar `create_all` ile oluşturulur; bu komut mevcut tablolara yeni sütun eklemez veya tip değiştirmez. Alembic gibi bir migration aracı kullanılmamaktadır. Model değiştiğinde eski veritabanı sıfırlanmalı veya sütunlar elle eklenmelidir.
+4. **Veritabanı şeması Alembic ile yönetilir:** Şema değişiklikleri `alembic/versions/` altındaki migration'larla gelir (`alembic upgrade head`); `create_all` uygulamada kullanılmaz ve veritabanı sıfırlanmaz. Mevcut bir veritabanı, kontrollerden geçirilip `alembic stamp 0001` ile devralınır (bkz. [Kurulum, adım 4](#4-veritabanı-şemasının-kurulması-alembic-ve-seed-verilerinin-yüklenmesi)). Testler SQLite'ta `create_all` ile kurulur; PostgreSQL'e özgü adımlar (tetikleyiciler, düzenli ifade kısıtları) otomatik testlerde değil, elle denenir.
 5. **Belge saklama:** Belgeler sunucunun yerel diskinde (`UPLOAD_DIR`) tutulur; yedekleme, virüs taraması ve belge silme endpoint'i yoktur. Bir dilekçe silinirse veritabanı kayıtları silinir ancak disk üzerindeki dosyalar kalır.
 6. **Kullanılmayan durum değerleri:** `DurumEnum` içindeki `komisyon_tamamlandi` ve `arsivlendi` değerleri API tarafından kullanılmaz. Arşivleme `durum` alanını değiştirmez; `arsivlendi = true` alanıyla takip edilir.
 7. **Testlerin kapsamı:** Backend testleri SQLite üzerinde çalışır; PostgreSQL'e özgü davranışlar (ör. satır kilitleme `SELECT ... FOR UPDATE`) otomatik testlerle doğrulanmaz. Frontend için otomatik test yoktur.
@@ -428,6 +457,10 @@ intibak-sistemi/
 │   │       ├── ortak.py         # Normalleştirme, kredi okuma, kişisel veri filtreleri
 │   │       └── pdf_okuyucu.py   # pdfplumber ile metin ve tablo okuma
 │   ├── core/
+│   │   ├── degismezlik.py   # Parser kayıtlarının değişmezliği, petition_id tutarlılığı
+│   │   ├── ozet.py          # SHA-256 özetleri (kanonik JSON biçimi)
+│   │   ├── parser_servis.py # Analiz, düzeltme sürümü ve onay kuralları
+│   │   ├── parser_uygunluk.py # Matching'e girdi koşulları (tek kaynak)
 │   │   ├── security.py      # Şifre doğrulama, JWT üretimi
 │   │   ├── deps.py          # get_current_user, rol tabanlı bağımlılıklar
 │   │   ├── etiketler.py     # Backend kodu ↔ frontend etiketi dönüşümleri
@@ -443,6 +476,10 @@ intibak-sistemi/
 │   ├── database.py          # SQLAlchemy bağlantısı
 │   ├── models.py            # ORM modelleri ve Enum'lar
 │   └── main.py              # FastAPI uygulama giriş noktası
+├── alembic.ini              # Alembic yapılandırması (bağlantı adresi DATABASE_URL'den)
+├── alembic/                 # env.py ve versions/ (0001 baseline, 0002–0004 Parser genişletmesi)
+├── scripts/
+│   └── sha256_doldur.py     # Eski belge sürümlerinin boş sha256 değerlerini doldurur
 ├── tests/
 │   ├── conftest.py          # İzole SQLite test veritabanı ve ortak fixture'lar
 │   ├── test_arsiv.py        # POST /petitions/{id}/arsiv

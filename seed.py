@@ -10,11 +10,14 @@ import os
 sys.path.insert(0, os.path.dirname(__file__))
 
 import bcrypt
+from sqlalchemy import inspect
+
 from app.database import SessionLocal, engine
 from app import models
 
-# Tabloları oluştur (yoksa)
-models.Base.metadata.create_all(bind=engine)
+# Şema Alembic ile kurulur; seed tablo oluşturmaz.
+if not inspect(engine).has_table("users"):
+    sys.exit("Tablolar bulunamadı. Önce `alembic upgrade head` çalıştırın.")
 
 
 def hash_password(plain: str) -> str:

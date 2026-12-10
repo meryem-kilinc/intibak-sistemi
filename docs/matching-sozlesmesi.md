@@ -2,8 +2,9 @@
 
 | | |
 |---|---|
-| Belge sürümü | **v0.4.6**: Matching v0.2 koduyla uyum: numaralar sayı olarak karşılaştırılır, roma rakamı yalnızca I–IV, M20 kredi hesaplanamasa da uygulanır, §4.2 sıra düzeltmesi, ı/i ve "Seçmeli I / II" notları, nihai test bölümü ölçümü (§7.4). **Kod durumu: Matching v0.2 (`matching-0.2.0`) bu sürüme uygundur.** v0.4.5: Miray'ın Matching veritabanı taslağı v1 ile uyum: belge kümesi koşulu (e), tür başına tek belge (M22), `girdi_ciftleri` anahtar adları, `baslatan_id` boş olabilir. v0.4.4: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6). |
-| Matching sözleşmesi | `MATCHING_SOZLESME_SURUMU = "1.0"` (öneri; `app/agents/matching/sozlesme.py`) |
+| Belge sürümü | **v0.4.7**: İçerik modeli (M23; A3 kapandı): `turkish-e5-large`, sabit yapılandırma ve kodlayıcı arayüzü (§3.2), `icerik_modeli_yok` uyarısı, çıktı şema sürümü 1.1, U23–U32 (§10.6), T64–T79 (§8.9), içerik modeli ölçümü (§7.5). **Kod durumu: Matching v0.2 bu sürümün §3.2 ve §10.6 dışındaki kısımlarına uygundur; Matching v0.3 (`matching-0.3.0`) bekleniyor.** v0.4.6: Matching v0.2 koduyla uyum: numaralar sayı olarak karşılaştırılır, roma rakamı yalnızca I–IV, M20 kredi hesaplanamasa da uygulanır, §4.2 sıra düzeltmesi, ı/i ve "Seçmeli I / II" notları, nihai test bölümü ölçümü (§7.4). **Kod durumu: Matching v0.2 (`matching-0.2.0`) bu sürüme uygundur.** v0.4.5: Miray'ın Matching veritabanı taslağı v1 ile uyum: belge kümesi koşulu (e), tür başına tek belge (M22), `girdi_ciftleri` anahtar adları, `baslatan_id` boş olabilir. v0.4.4: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6). |
+| Matching çıktı şema sürümü | `MATCHING_SOZLESME_SURUMU = "1.1"` (Matching v0.3 ile; v0.1–v0.2'de `"1.0"`; `app/agents/matching/sozlesme.py`) |
+| Sürüm adları | Üç ayrı sürüm vardır: (1) bu belgenin **belge sürümü** (v0.4.x); (2) Matching çıktı JSON'unun **şema sürümü** (`MATCHING_SOZLESME_SURUMU`, veritabanında `matching_runs.sozlesme_surumu`); (3) ayrı bir belge olan **Parser–Matching Entegrasyon Sözleşmesi** (v1.1). Kodun sürümü ayrıca `MATCHING_SURUMU`dur (örn. `matching-0.3.0`). |
 | Dayandığı belgeler | İkinci Prototip Görev Bilgilendirmesi; Parser–Matching Entegrasyon Sözleşmesi v1.1 |
 | Sorumlu | Aslı (Matching Agent) |
 
@@ -13,7 +14,7 @@
 - **[ÖNERİ]** Bu belgenin önerdiği yapı; uygulanmadan önce onaylanmalı.
 - **[KARAR GEREKLİ]** Ekip kararı gerekiyor; belge burada varsayım yapmaz.
 
-Matching kodu `app/agents/matching/` altındadır. Matching v0.2 (`MATCHING_SURUMU = "matching-0.2.0"`, 10 Aralık 2026) bu sürüme uygundur.
+Matching kodu `app/agents/matching/` altındadır. Matching v0.2 (`MATCHING_SURUMU = "matching-0.2.0"`, 10 Aralık 2026) bu sürümün §3.2 ve §10.6 dışındaki kısımlarına uygundur. İçerik modeli Matching v0.3 ile eklenecektir.
 
 ---
 
@@ -41,6 +42,7 @@ Matching kodu `app/agents/matching/` altındadır. Matching v0.2 (`MATCHING_SURU
 | M20 | **Numaralı ders kontrolü** (9 Aralık, Meryem onayı) | Normalleştirilmiş iki adın ikisi de bir numarayla bitiyor ve numaralar farklıysa (I/II, 1/2) öneri `kabul` olamaz; `belirsiz` olur ve neden olarak `ders_numarasi_farkli` yazılır. Numaralar sayı olarak karşılaştırılır ("01" = "1"); gerekçede "Ders numaraları farklı (1 / 2)" biçiminde yazılır. Kontrol ad benzerliği yönteminden bağımsızdır ve kredi hesaplanamasa da (`kaynak_kredi_yok` ile birlikte) uygulanır. Bu bir akademik ret değildir: otomatik kabulü engeller, kararı öğretim elemanına bırakır. Adlardan yalnızca biri numara taşıyorsa (örn. "Görsel Programlama I" → "Görsel Programlama") kontrol uygulanmaz. ΔK ≤ −2 ise öneri her durumda `ret` kalır. |
 | M21 | **Kelime tabanlı ad benzerliği** (9 Aralık, Meryem onayı; A2 kapandı) | Ders adı benzerliği harf düzeyinde değil **kelime düzeyinde** hesaplanır (§3.1). Seçim test setinin ayar bölümüyle yapıldı (§7.4). |
 | M22 | **Tür başına tek belge** (9 Aralık, Miray'ın taslağı, açık nokta A) | Prototipte dilekçe başına her belge türünden (transkript, kaynak ders içeriği, hedef ders içeriği) **tek** belge yüklenir; aynı türden ikinci belge uygunluk kuralında reddedilir. Öğrenci birden fazla dersin içeriğini **tek PDF'te birleştirip** yükler; yükleme ekranı bunu söyler. Matching ve tablolar birden fazla paketi destekler; kural sonra gevşetilebilir. Bilinen kısıt olarak README'ye yazılır. |
+| M23 | **İçerik modeli** (10 Aralık; Aslı ve Meryem onayı; A3 kapandı) | İçerik benzerliği `ytu-ce-cosmos/turkish-e5-large` (revision `02e2362d503bbdeafcb17143b2165c0743f9fdb1`, MIT lisansı) ile hesaplanır; yapılandırma §3.2'de sabittir. Seçim test setinin ayar bölümüyle, doğrulama test bölümünde tek seferlik ölçümle yapıldı (§7.5). Skor M7/M8 gereği hiçbir eşiğe girmez; ad–içerik çelişkisi eşiği kapalı kalır (U28). Modeli Matching yüklemez; API bir **kodlayıcı** nesnesi verir (U23). |
 | M18 | Hedef paketin resmîliği | Öğrencinin yüklediği hedef paketin resmî KSÜ içeriği olduğunun doğrulanması **sonraki aşamaya** bırakıldı. Prototipte ayrı bir kontrol yoktur; bilinen kısıt olarak README'ye yazılır. |
 | M19 | **Parser'a dokunulmaz** | Matching Parser çıktısını **yalnızca okur**. `app/agents/parser/` altındaki hiçbir dosya, model, kural veya sürüm Matching geliştirmesi kapsamında değiştirilmez. Matching, Parser alanlarını yeniden ayrıştırmaz, yeniden normalleştirmez, düzeltmez ve Parser'ın yaptığı işi tekrarlayan kendi kuralını yazmaz (bkz. §2.1). Parser'da bir eksik görülürse Matching'de geçici çözüm yazılmaz; Meryem'e bildirilir. |
 
@@ -222,12 +224,35 @@ Kredi eksikliği çifti manuel incelemeye göndermez; çift değerlendirilir ve 
 - Örnekler: "Sistem Analizi ve Tasarımı" / "Algoritma Analizi ve Tasarımı" → 2/4 = 0,50; "Veri Yapıları ve Algoritma" / "Veri Yapıları" → 2/3 = 0,67; "Matematik I" / "Matematik II" → 1,00 ama M20 gereği `belirsiz`.
 - **Not:** "Seçmeli I" / "Seçmeli II" gibi yalnızca dolgu kelimesi ve numaradan oluşan adlarda iki küme de boş kalır ve skor 0'dır. Bu çiftler yine de `belirsiz` olur, çünkü `genel_ders_adi` (M17) ve `ders_numarasi_farkli` (M20) nedenleri skordan bağımsız çalışır.
 
-### 3.2 İçerik benzerliği (embedding)
+### 3.2 İçerik benzerliği (embedding) (M23)
 
-- Bileşenler: `aciklama`, `konular`, `ciktilar`; her biri yalnızca iki tarafta da veri varsa hesaplanır, yoksa null.
-- `icerik_benzerligi`, hesaplanabilen bileşenlerden üretilir; birleştirme ağırlıkları test setiyle belirlenir (A3).
-- Aday modeller: `intfloat/multilingual-e5-large`, `intfloat/multilingual-e5-large-instruct`, `ytu-ce-cosmos/turkish-e5-large`. Her model kendi önek biçimiyle çalıştırılır. Model adı çıktıda `icerik_yontemi` alanında yazılır.
-- Ham kosinüs skoru raporlanır ancak hiçbir kabul/ret eşiğine girmez (M7).
+**Model ve yapılandırma.** Aşağıdaki değerler ölçümde kullanılanlardır (§7.5) ve birlikte sabittir. Biri değişirse yöntem adı da değişir (U29) ve yeni ölçüm gerekir.
+
+| Ayar | Değer |
+|---|---|
+| Model | `ytu-ce-cosmos/turkish-e5-large` |
+| Revision | `02e2362d503bbdeafcb17143b2165c0743f9fdb1` |
+| Lisans | MIT (temel model `intfloat/multilingual-e5-large-instruct`, MIT) |
+| Kütüphane | sentence-transformers 6.3.0, transformers 5.27.0, torch 2.15.0+cpu |
+| Önek | `"query: "`, kaynak ve hedef metnin **ikisine de** (simetrik) |
+| Havuzlama / uzunluk | Modelin kendi dosyalarından: mean pooling (`include_prompt = true`), `max_seq_length = 512` (uzun metin kesilir), Normalize katmanı |
+| Benzerlik | Kosinüs |
+| Yöntem adı (`icerik_yontemi`) | `turkish-e5-large@02e2362d503bbdeafcb17143b2165c0743f9fdb1+query` (63 karakter) |
+
+Not: Model kartı sorgular için `Instruct: …\nQuery: ` biçimini önerir. Ölçüm `query: ` ile yapıldığı için bu yapılandırma korunur; önek değişecekse önce ayar bölümünde denenmeli ve daha önce kullanılmamış bir veriyle yeniden doğrulanmalıdır.
+
+**Görev ayrımı.** Modeli Matching yüklemez ve `torch`, `sentence-transformers` veya `numpy` içe aktarmaz. API (Meryem) yukarıdaki yapılandırmayı uygulayan bir **kodlayıcı** nesnesi verir; önek kodlayıcıda eklenir (U23). Matching metinleri hazırlar, kodlayıcıyı bir kez çağırır, vektörleri normalleştirir ve kosinüsü hesaplar (U24–U26).
+
+**Bileşenler.**
+
+- `aciklama`, `konular`, `ciktilar`; her biri yalnızca iki tarafta da veri varsa hesaplanır, yoksa null.
+- Metin hazırlama (U24): açıklama baştaki ve sondaki boşluklardan arındırılır; konular ve çıktılar listesinin her öğesi arındırılır, boş öğeler atılır ve kalanlar sırası korunarak `"\n"` ile birleştirilir. Sonuç boşsa bileşen null'dur.
+- `icerik_benzerligi`, hesaplanabilen bileşenlerin **eşit ağırlıklı** ortalamasıdır (U31). Ölçümde yalnızca açıklama bileşeni vardı; konular ve çıktılar henüz veriyle doğrulanmadı.
+- Kosinüs 0'ın altındaysa 0 yazılır (veritabanı ve model alanları 0–1 aralığındadır).
+
+**Model kullanılamazsa (U27, U30).** Kodlayıcı hata verirse, tutarsız sonuç dönerse veya API "kullanılamaz" kodlayıcısı verirse çalıştırma çökmez: o çalıştırmada içeriği hesaplanabilecek **bütün** çiftlerde içerik skorları null kalır, `icerik_modeli_yok` uyarısı yazılır ve çıktıda `icerik_yontemi` null olur. Kısmi skor verilmez. Ad ve kredi kuralları aynen uygulanır. Hata günlüğe yazılır.
+
+- Ham kosinüs skoru raporlanır ancak hiçbir kabul/ret eşiğine girmez (M7). Hocaya yüzde olarak gösterilmez; ekrandaki "düşük / orta / yüksek benzerlik" bantları yalnızca gösterimdir.
 
 ---
 
@@ -319,7 +344,9 @@ CiftSonucu
 
 `BelirsizlikKodu`: `kaynak_kredi_yok`, `genel_ders_adi`, `ders_numarasi_farkli`, `esik_alti_karar_bekliyor`, `esige_yakin`, `ad_icerik_celiskisi`.
 
-`MatchingUyariKodu`: `kaynak_icerik_yok`, `hedef_icerik_eksik`, `icerik_uyumsuzlugu`.
+`MatchingUyariKodu`: `kaynak_icerik_yok`, `hedef_icerik_eksik`, `icerik_uyumsuzlugu`, `icerik_modeli_yok`.
+
+`icerik_modeli_yok` (v0.3, şema 1.1): İçerik modeli bu çalıştırmada kullanılamadı; çiftin en az bir içerik bileşeni hesaplanabilir olduğu hâlde skor üretilmedi (§3.2, U27).
 
 Hoca ekranında öneri, ilgili `petition_courses` satırının yanında varsayılan değer olarak gösterilebilir: `kabul` → "Uygun", `ret` → "Uygun Değil", `belirsiz` → "Bekliyor" (`KararEnum`). Kaydı her zaman öğretim elemanı yapar.
 
@@ -359,10 +386,10 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 | `petition_id` | ✔ | `petitions.id` |
 | `durum` | ✔ | `bekliyor` \| `isleniyor` \| `tamamlandi` \| `basarisiz` |
 | `hata_kodu` | | Yalnızca `basarisiz` ise dolu (§2.2 G1–G5) |
-| `sozlesme_surumu` | ✔ | `"1.0"` |
-| `matching_surumu` | ✔ | Örn. `matching-0.1.0` |
+| `sozlesme_surumu` | ✔ | `MATCHING_SOZLESME_SURUMU` değeri (v0.3 ile `"1.1"`). API çalıştırma kaydını açarken bu sabiti kullanır. |
+| `matching_surumu` | ✔ | Örn. `matching-0.3.0` |
 | `ad_yontemi` | ✔ | Ders adı benzerliği yöntemi |
-| `icerik_yontemi` | | Embedding modeli; içerik hiç hesaplanmadıysa null |
+| `icerik_yontemi` | | Kodlayıcının adı, örn. `turkish-e5-large@<revision>+query` (U29); içerik hiç hesaplanmadıysa veya model kullanılamadıysa null |
 | `ayarlar` | ✔ | `MatchingAyarlari` (JSON) |
 | `cikti` | `tamamlandi` ise ✔ | `MatchingCiktisi`nin tamamı (JSON); değiştirilmez |
 | `baslatan_id` | | `users.id`, rol `hoca` (serviste kontrol). Oluşturulurken dolu; kullanıcı silinirse `NULL` olur (ON DELETE SET NULL, Parser tablolarıyla aynı). |
@@ -484,6 +511,25 @@ Kalan 2 yanlış kabul (`matching_disi_sebep_olasi` bayraklı: aynı adlı Fizik
 - **Ret → belirsiz (8):** 5'i yalnızca AKTS'li kaynak dersler (`kaynak_kredi_yok`), 3'ü ad eşiğinin altında.
 - **Yorum:** Test bölümünde Matching'in otomatik kabul ettiği 33 çiftin 32'si komisyon tarafından da kabul edilmiştir; tek hata Matching'in göremediği bir gerekçeye dayanır. Doğru kabul oranının ayar bölümünden düşük olması (%58 / %76) eşik altı ve ondalıklı kredi örneklerinin bu vakalarda daha çok olmasındandır; bu çiftler `belirsiz` olduğu için öğretim elemanına gider, yanlış karara yol açmaz. A1 (danışman) ve ondalıklı kredi kararı bu oranı doğrudan etkiler.
 
+### 7.5 İçerik modeli seçimi (10 Aralık 2026, M23)
+
+Ayrıntılı rapor: `docs/matching-icerik-modeli.md`. Bu bölüm yalnızca toplu sonuçları içerir; test setinden örnek satır, üniversite veya ders adı verilmez.
+
+- **Veri:** Test setinin ayar bölümünde iki tarafın da ders açıklaması herkese açık kataloglarda bulunan 83 çift (78 kabul, 5 ret). Hedef aday havuzu: KSÜ BM kataloğundaki 114 ders. Yalnızca açıklama bileşeni.
+- **Ölçütler:** (1) Sıralama: kaynak dersin açıklaması 114 KSÜ dersiyle karşılaştırıldığında komisyonun kabul ettiği hedefin sırası. (2) Ölçek: birbiriyle ilgisiz KSÜ ders çiftlerinin skorları.
+- **Ayar bölümü** (aynı kurumun eski/yeni müfredatı dışındaki 33 kabul çifti):
+
+| Model | İlk 1 | İlk 3 | MRR [%95 GA] | İlgisiz çiftler (%5 – medyan – %95) |
+|---|---|---|---|---|
+| multilingual-e5-large | 0,42 | 0,67 | 0,58 [0,44–0,71] | 0,82 – 0,85 – 0,89 |
+| multilingual-e5-large-instruct | 0,42 | 0,79 | 0,62 [0,49–0,74] | 0,79 – 0,83 – 0,89 |
+| **turkish-e5-large** | 0,39 | 0,76 | 0,58 [0,45–0,70] | **0,30 – 0,42 – 0,60** |
+
+- Sıralamada modeller arasında anlamlı fark yoktur. Seçim **skor ölçeğine** göre yapıldı: çok dilli iki model ilgisiz dersleri de 0,8–0,9 aralığında puanlar. Kabul ile ret içerikle ayrışmaz (AUC ≈ 0,5); ayar bölümündeki retler içerik dışı nedenlerledir. Bu M7/M8'i destekler.
+- **Test bölümü (tek seferlik, yalnızca seçilen model):** 11 kabul çifti; ilk 1 = 0,55, ilk 3 = 0,64, MRR = 0,63; kabul çiftlerinin ortalaması 0,64. Ayar bölümüyle tutarlıdır. Kaynak belgesinde içeriği yanlış yazılmış bir ders ölçümden çıkarıldı. Ölçümden sonra hiçbir ayar değiştirilmedi.
+- **Bulgu:** Aynı adlı ve komisyonca kabul edilmiş dil derslerinin içerik skoru ilgisiz derslerin medyanı düzeyinde kaldı (0,41–0,45), çünkü iki kurumun açıklamaları farklı yazılmış. Ad–içerik çelişkisi eşiği bu yüzden kapalı kalır (U28).
+- **Sınırlılıklar:** Örneklem küçüktür (ayar 33, test 11 kabul çifti). Konular ve çıktılar bileşenleri doğrulanmadı. Ölçüm `query: ` önekiyle yapıldı (§3.2 notu).
+
 ---
 
 ## 8. Birim test senaryoları
@@ -587,6 +633,29 @@ Kural katmanı testlerinde skorlar sabit verilir (sahte ad ve içerik yöntemi).
 | T56 | Dilekçede hiç çift yok | Girdi oluşturulmaz (`cift_yok`) |
 | T57 | Aynı girdi ve ayarla iki çalıştırma | Çıktı birebir aynı |
 
+### 8.9 İçerik modeli (M23, Matching v0.3)
+
+Testlerde gerçek model indirilmez; sabit vektör döndüren **sahte kodlayıcı** kullanılır.
+
+| # | Durum | Beklenen |
+|---|---|---|
+| T64 | Sahte kodlayıcı; iki tarafta açıklama var | `icerik_bilesenleri.aciklama` = iki vektörün kosinüsü; `icerik_benzerligi` aynı değer; çıktıda `icerik_yontemi` = kodlayıcının `ad`ı |
+| T65 | Birden fazla çift; aynı metin birden fazla çiftte geçiyor | Kodlayıcı çalıştırma başına **bir kez** çağrılır; her benzersiz metin bir kez gönderilir; sıra ilk görülme sırasıdır |
+| T66 | Kodlayıcıya giden metinler | Önek içermez; U24'e göre hazırlanmış metindir |
+| T67 | Kodlayıcı normalize olmayan vektörler döndürür | Sonuç, aynı yönlü normalize vektörlerle aynıdır |
+| T68 | Kosinüs negatif | Bileşen skoru 0,0 |
+| T69 | Konular listesi `["  A ", "", "B"]` | Kodlayıcıya `"A\nB"` gider; liste boş veya yalnız boşluksa bileşen null |
+| T70 | Kodlayıcı istisna fırlatır | Çalıştırma tamamlanır; içeriği hesaplanabilecek her çiftte içerik skorları null, `icerik_karsilastirmasi_yapildi = false`, `icerik_modeli_yok`; çıktıda `icerik_yontemi = null`; hata günlüğe yazılır; öneri, kural ve gerekçe kodlayıcısız çalıştırmayla aynı |
+| T71 | Kodlayıcı yanlış sayıda vektör, farklı boyutlu vektör veya sıfır vektör döndürür | T70 ile aynı |
+| T72 | `KullanilamayanKodlayici` verilir | T70 ile aynı |
+| T73 | Model kullanılamaz; bir çiftte iki tarafın içeriği de yok | O çifte `icerik_modeli_yok` yazılmaz; mevcut `kaynak_icerik_yok` / `hedef_icerik_eksik` kuralları aynen geçerli |
+| T74 | Kodlayıcı verilmez (varsayılan) | v0.2 davranışı: içerik hesaplanmaz, `icerik_modeli_yok` yazılmaz |
+| T75 | `kodlayici` ve `icerik_yontemi` birlikte verilir | `ValueError` |
+| T76 | Ayrı bir Python sürecinde `import app.agents.matching` | `torch` ve `sentence_transformers` `sys.modules`'te yok |
+| T77 | Sabitler | `MATCHING_SURUMU = "matching-0.3.0"`, `MATCHING_SOZLESME_SURUMU = "1.1"`; `MatchingUyariKodu` sırası §5'teki gibi |
+| T78 | `MatchingAyarlari()` varsayılanı | `icerik_celiski_esigi = None` (U28) |
+| T79 | Aynı girdi ve aynı sahte kodlayıcıyla iki çalıştırma | Çıktı birebir aynı |
+
 ---
 
 ## 9. Açık kararlar
@@ -595,7 +664,7 @@ Kural katmanı testlerinde skorlar sabit verilir (sahte ad ve içerik yöntemi).
 |---|---|---|
 | A1 | **Eşik altı çiftler** (kredi kuralı geçildi, ad eşiği geçilemedi) | **Danışman hocaya sorulacak.** Bu sürümde geçici olarak `belirsiz` + `esik_alti_karar_bekliyor`; davranış test edilmez. |
 | ~~A2~~ | ~~Ders adı benzerliği yönteminin seçimi~~ | **Kapandı:** M21, `kelime-jaccard-0.1` (§3.1, §7.4) |
-| A3 | İçerik bileşenlerinin ağırlıkları ve embedding modeli | Test setinin ayar bölümüyle |
+| ~~A3~~ | ~~İçerik bileşenlerinin ağırlıkları ve embedding modeli~~ | **Kapandı (10 Aralık):** M23, `turkish-e5-large` (§3.2, §7.5). Ağırlıklar eşit kalır (U31); konular ve çıktılar için veri geldiğinde yeniden bakılabilir. |
 | A4 | Tolerans değerleri ve genel ad listesinin genişletilmesi | Test setinin ayar bölümüyle |
 | ~~A5~~ | ~~M14'ün ekip onayı~~ | **Kapandı (9 Aralık):** Miray ve Meryem onayladı; sonuçlar `petition_courses.id`'ye bağlanır. Öğrencinin seçtiği çift doğru kabul edilmez, Matching kendi kurallarıyla öneri üretir. |
 | A6 | Ondalıklı yerel kredi (örn. 2,5) | Parser tam sayı üretir (U6); gerçek veride ondalıklı krediler `kaynak_kredi_yok` ile `belirsiz` oluyor (test bölümünde 6 çift). Parser'a dokunulmaz (M19); konu Meryem ve danışmanla konuşulacak. |
@@ -653,3 +722,18 @@ Matching v0.1 yazılırken sözleşmenin ayrıntı vermediği noktalarda verilen
 | U20 | Roma rakamı sınırı | Yalnızca adın sonunda ayrı kelime olarak geçen I–IV çevrilir (§3.1). |
 | U21 | M20 ve eksik kredi | Kredi hesaplanamasa da M20 uygulanır; `kaynak_kredi_yok` ve `ders_numarasi_farkli` birlikte yazılabilir. ΔK ≤ −2 ise yalnızca `ret` (neden yazılmaz). |
 | U22 | Neden sırası | `belirsizlik_nedenleri` enum sırasıyla yazılır: `kaynak_kredi_yok`, `genel_ders_adi`, `ders_numarasi_farkli`, `esik_alti_karar_bekliyor`, `esige_yakin`, `ad_icerik_celiskisi` (§4.2 ve §5 aynı sırada). |
+
+### 10.6 Matching v0.3 kararları: içerik modeli (10 Aralık 2026)
+
+| # | Konu | Karar |
+|---|---|---|
+| U23 | Kodlayıcı arayüzü | `Kodlayici` (Protocol): `ad: str` ve `kodla(metinler: List[str]) -> Sequence[Sequence[float]]`. `eslestir(..., kodlayici=...)` ile verilir. Matching `torch`, `sentence-transformers` veya `numpy` içe aktarmaz. Önek kodlayıcıda eklenir (API tarafı). |
+| U24 | Metin hazırlama | Matching yapar: açıklama `strip`; konular ve çıktılar öğe öğe `strip`, boşlar atılır, sıra korunarak `"\n"` ile birleştirilir; sonuç boşsa bileşen null. |
+| U25 | Toplu kodlama | Bir `eslestir` çağrısında kodlayıcı **bir kez** çağrılır; benzersiz metinler ilk görülme sırasıyla gönderilir (deterministik). |
+| U26 | Kosinüs | Matching vektörleri kendisi normalleştirir; sonuç 0'ın altındaysa 0; mevcut yuvarlama (4 basamak) uygulanır. |
+| U27 | Model hatası | İstisna, eksik/fazla vektör, farklı boyut veya sıfır vektör → o çalıştırmada içerik **hiç** hesaplanmamış sayılır; içeriği hesaplanabilecek her çifte `icerik_modeli_yok`; çıktıda `icerik_yontemi = null`; `logging` ile ERROR düzeyinde günlük. Kısmi skor yok. |
+| U28 | Ad–içerik çelişkisi | `icerik_celiski_esigi` kapalı kalır (U14). Gerekçe: aynı adlı, komisyonca kabul edilmiş dil derslerinin içerik skoru ilgisiz dersler düzeyinde (§7.5). |
+| U29 | Yöntem adı | Kodlayıcının `ad`ı aynen `icerik_yontemi` olur; üretimde `turkish-e5-large@<revision>+query`. Revision, önek, havuzlama veya `max_seq_length` değişirse ad değişir. API'deki vektör önbelleğinin anahtarı `sha256(metin) + ad`'dır (Meryem). |
+| U30 | Kullanılamaz kodlayıcı | Matching `KullanilamayanKodlayici(neden)` sınıfını sağlar; API model kapalıysa veya yüklenemezse bunu verir → U27 davranışı. `kodlayici` verilmezse (varsayılan) v0.2 davranışı sürer (testler ve geriye uyum). `kodlayici` ile `icerik_yontemi` birlikte verilemez. |
+| U31 | Bileşen ağırlıkları | Eşit ağırlık (değişmedi). Konular ve çıktılar henüz veriyle doğrulanmadı. |
+| U32 | Sürümler | `MATCHING_SURUMU = "matching-0.3.0"`; `MATCHING_SOZLESME_SURUMU = "1.1"` (yeni uyarı kodu). Veritabanında migration gerekmez: `uyarilar` JSON sütunudur ve CHECK kısıtı yoktur; içerik alanları 0–1 aralığındadır (Miray teyidi bekleniyor). Miray'ın `"1.0"` sınayan testleri birlikte güncellenecek; sürümü değiştiren commit Meryem'e bildirilecek. |

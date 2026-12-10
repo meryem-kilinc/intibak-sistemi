@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Belge sürümü | **v0.4.7**: İçerik modeli (M23; A3 kapandı): `turkish-e5-large`, sabit yapılandırma ve kodlayıcı arayüzü (§3.2), `icerik_modeli_yok` uyarısı, çıktı şema sürümü 1.1, U23–U32 (§10.6), T64–T79 (§8.9), içerik modeli ölçümü (§7.5). **Kod durumu: Matching v0.2 bu sürümün §3.2 ve §10.6 dışındaki kısımlarına uygundur; Matching v0.3 (`matching-0.3.0`) bekleniyor.** v0.4.6: Matching v0.2 koduyla uyum: numaralar sayı olarak karşılaştırılır, roma rakamı yalnızca I–IV, M20 kredi hesaplanamasa da uygulanır, §4.2 sıra düzeltmesi, ı/i ve "Seçmeli I / II" notları, nihai test bölümü ölçümü (§7.4). **Kod durumu: Matching v0.2 (`matching-0.2.0`) bu sürüme uygundur.** v0.4.5: Miray'ın Matching veritabanı taslağı v1 ile uyum: belge kümesi koşulu (e), tür başına tek belge (M22), `girdi_ciftleri` anahtar adları, `baslatan_id` boş olabilir. v0.4.4: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6). |
+| Belge sürümü | **v0.4.8**: Matching v0.3 koduyla uyum: §5 şema örneği güncellendi; U24 (boş içerik uyarılarda da yok sayılır), U25 (bileşen içinde önce kaynak), U27 (kodlayıcı hata mesajı) eklemeleri; U33 (ΔK ≤ −2 çiftlerde içerik); U32'de Miray teyidi. **Kod durumu: Matching v0.3 (`matching-0.3.0`, commit `f16c88d`) bu sürüme uygundur.** v0.4.7: İçerik modeli (M23; A3 kapandı): `turkish-e5-large`, sabit yapılandırma ve kodlayıcı arayüzü (§3.2), `icerik_modeli_yok` uyarısı, çıktı şema sürümü 1.1, U23–U32 (§10.6), T64–T79 (§8.9), içerik modeli ölçümü (§7.5). **Kod durumu: Matching v0.2 bu sürümün §3.2 ve §10.6 dışındaki kısımlarına uygundur; Matching v0.3 (`matching-0.3.0`) bekleniyor.** v0.4.6: Matching v0.2 koduyla uyum: numaralar sayı olarak karşılaştırılır, roma rakamı yalnızca I–IV, M20 kredi hesaplanamasa da uygulanır, §4.2 sıra düzeltmesi, ı/i ve "Seçmeli I / II" notları, nihai test bölümü ölçümü (§7.4). **Kod durumu: Matching v0.2 (`matching-0.2.0`) bu sürüme uygundur.** v0.4.5: Miray'ın Matching veritabanı taslağı v1 ile uyum: belge kümesi koşulu (e), tür başına tek belge (M22), `girdi_ciftleri` anahtar adları, `baslatan_id` boş olabilir. v0.4.4: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6). |
 | Matching çıktı şema sürümü | `MATCHING_SOZLESME_SURUMU = "1.1"` (Matching v0.3 ile; v0.1–v0.2'de `"1.0"`; `app/agents/matching/sozlesme.py`) |
 | Sürüm adları | Üç ayrı sürüm vardır: (1) bu belgenin **belge sürümü** (v0.4.x); (2) Matching çıktı JSON'unun **şema sürümü** (`MATCHING_SOZLESME_SURUMU`, veritabanında `matching_runs.sozlesme_surumu`); (3) ayrı bir belge olan **Parser–Matching Entegrasyon Sözleşmesi** (v1.1). Kodun sürümü ayrıca `MATCHING_SURUMU`dur (örn. `matching-0.3.0`). |
 | Dayandığı belgeler | İkinci Prototip Görev Bilgilendirmesi; Parser–Matching Entegrasyon Sözleşmesi v1.1 |
@@ -14,7 +14,7 @@
 - **[ÖNERİ]** Bu belgenin önerdiği yapı; uygulanmadan önce onaylanmalı.
 - **[KARAR GEREKLİ]** Ekip kararı gerekiyor; belge burada varsayım yapmaz.
 
-Matching kodu `app/agents/matching/` altındadır. Matching v0.2 (`MATCHING_SURUMU = "matching-0.2.0"`, 10 Aralık 2026) bu sürümün §3.2 ve §10.6 dışındaki kısımlarına uygundur. İçerik modeli Matching v0.3 ile eklenecektir.
+Matching kodu `app/agents/matching/` altındadır. Matching v0.3 (`MATCHING_SURUMU = "matching-0.3.0"`, 10 Aralık 2026) bu sürüme uygundur. Gerçek kodlayıcı (model yükleme) API tarafındadır (Meryem).
 
 ---
 
@@ -299,10 +299,10 @@ MatchingAyarlari
 
 ```text
 MatchingCiktisi
-  sozlesme_surumu: "1.0"
-  matching_surumu: str                    # örn. "matching-0.1.0"
+  sozlesme_surumu: "1.1"                  # MATCHING_SOZLESME_SURUMU
+  matching_surumu: str                    # örn. "matching-0.3.0"
   ad_yontemi: str                         # ders adı benzerliği yöntemi
-  icerik_yontemi: str | null              # embedding modeli adı
+  icerik_yontemi: str | null              # kodlayıcının adı (U29); içerik hesaplanmadıysa veya model kullanılamadıysa null
   ayarlar: MatchingAyarlari
   petition_id: int
   belgeler: List[GirdiBelgesi]            # hangi onaylı analizlerden ve sürümlerden üretildi
@@ -728,12 +728,13 @@ Matching v0.1 yazılırken sözleşmenin ayrıntı vermediği noktalarda verilen
 | # | Konu | Karar |
 |---|---|---|
 | U23 | Kodlayıcı arayüzü | `Kodlayici` (Protocol): `ad: str` ve `kodla(metinler: List[str]) -> Sequence[Sequence[float]]`. `eslestir(..., kodlayici=...)` ile verilir. Matching `torch`, `sentence-transformers` veya `numpy` içe aktarmaz. Önek kodlayıcıda eklenir (API tarafı). |
-| U24 | Metin hazırlama | Matching yapar: açıklama `strip`; konular ve çıktılar öğe öğe `strip`, boşlar atılır, sıra korunarak `"\n"` ile birleştirilir; sonuç boşsa bileşen null. |
-| U25 | Toplu kodlama | Bir `eslestir` çağrısında kodlayıcı **bir kez** çağrılır; benzersiz metinler ilk görülme sırasıyla gönderilir (deterministik). |
+| U24 | Metin hazırlama | Matching yapar: açıklama `strip`; konular ve çıktılar öğe öğe `strip`, boşlar atılır, sıra korunarak `"\n"` ile birleştirilir; sonuç boşsa bileşen null. Aynı kural U12 uyarılarında da uygulanır: yalnızca boşluktan oluşan içerik "içerik yok" sayılır ve `kaynak_icerik_yok` / `hedef_icerik_eksik` verilir. |
+| U25 | Toplu kodlama | Bir `eslestir` çağrısında kodlayıcı **bir kez** çağrılır; benzersiz metinler ilk görülme sırasıyla gönderilir (deterministik). Toplama sırası: çiftlerin girdideki sırası, bileşen sırası (`aciklama`, `konular`, `ciktilar`), bileşen içinde **önce kaynak, sonra hedef** metni. |
 | U26 | Kosinüs | Matching vektörleri kendisi normalleştirir; sonuç 0'ın altındaysa 0; mevcut yuvarlama (4 basamak) uygulanır. |
-| U27 | Model hatası | İstisna, eksik/fazla vektör, farklı boyut veya sıfır vektör → o çalıştırmada içerik **hiç** hesaplanmamış sayılır; içeriği hesaplanabilecek her çifte `icerik_modeli_yok`; çıktıda `icerik_yontemi = null`; `logging` ile ERROR düzeyinde günlük. Kısmi skor yok. |
+| U27 | Model hatası | İstisna, eksik/fazla vektör, farklı boyut veya sıfır vektör → o çalıştırmada içerik **hiç** hesaplanmamış sayılır; içeriği hesaplanabilecek her çifte `icerik_modeli_yok`; çıktıda `icerik_yontemi = null`; `logging` ile ERROR düzeyinde günlük. Kısmi skor yok. Matching metinleri günlüğe yazmaz; ancak kodlayıcının kendi istisna mesajı günlüğe düşer. Bu yüzden API'nin kodlayıcısı hata mesajlarına ders metni koymamalıdır. |
 | U28 | Ad–içerik çelişkisi | `icerik_celiski_esigi` kapalı kalır (U14). Gerekçe: aynı adlı, komisyonca kabul edilmiş dil derslerinin içerik skoru ilgisiz dersler düzeyinde (§7.5). |
 | U29 | Yöntem adı | Kodlayıcının `ad`ı aynen `icerik_yontemi` olur; üretimde `turkish-e5-large@<revision>+query`. Revision, önek, havuzlama veya `max_seq_length` değişirse ad değişir. API'deki vektör önbelleğinin anahtarı `sha256(metin) + ad`'dır (Meryem). |
 | U30 | Kullanılamaz kodlayıcı | Matching `KullanilamayanKodlayici(neden)` sınıfını sağlar; API model kapalıysa veya yüklenemezse bunu verir → U27 davranışı. `kodlayici` verilmezse (varsayılan) v0.2 davranışı sürer (testler ve geriye uyum). `kodlayici` ile `icerik_yontemi` birlikte verilemez. |
 | U31 | Bileşen ağırlıkları | Eşit ağırlık (değişmedi). Konular ve çıktılar henüz veriyle doğrulanmadı. |
-| U32 | Sürümler | `MATCHING_SURUMU = "matching-0.3.0"`; `MATCHING_SOZLESME_SURUMU = "1.1"` (yeni uyarı kodu). Veritabanında migration gerekmez: `uyarilar` JSON sütunudur ve CHECK kısıtı yoktur; içerik alanları 0–1 aralığındadır (Miray teyidi bekleniyor). Miray'ın `"1.0"` sınayan testleri birlikte güncellenecek; sürümü değiştiren commit Meryem'e bildirilecek. |
+| U32 | Sürümler | `MATCHING_SURUMU = "matching-0.3.0"`; `MATCHING_SOZLESME_SURUMU = "1.1"` (yeni uyarı kodu). Veritabanında migration gerekmez: `uyarilar` JSON sütunudur ve CHECK kısıtı yoktur; içerik alanları 0–1 aralığındadır (Miray teyit etti). Sürüm 1.1'e `f16c88d` ile geçti. `app/core/matching_servis.py` henüz kendi `SOZLESME_SURUMU = "1.0"` sabitini kullanıyor; `matching` → `backend` PR'ında bu sabit `MATCHING_SOZLESME_SURUMU`'ndan alınacak ve `tests/test_matching_veritabani.py` satır 43 ile `tests/matching_yardimcilar.py` satır 87 sabite bağlanacak (Aslı ve Miray, aynı commit'te). Miray `calistirmayi_tamamla`'ya çıktı sürümü = kayıt sürümü kontrolü ekliyor. |
+| U33 | ΔK ≤ −2 çiftlerde içerik | Öneri ad benzerliğine bakılmadan `ret` olsa da içerik benzerliği (v0.2'deki gibi) hesaplanır ve kodlanır; yalnızca bilgi amaçlıdır (M7). |

@@ -159,13 +159,13 @@ Backend kodları ile frontend etiketleri arasındaki dönüşümler `app/core/et
 | `PATCH` | `/petitions/{id}/status` | `hoca` | Dilekçeyi yalnızca `İnceleniyor` durumuna alır. Nihai kararlar ve `Ek Bilgi İstendi` bu endpoint ile verilemez (422); arşivlenmiş veya kesinleşmiş dilekçe için 409 döner. |
 | `PUT` | `/petitions/{id}/degerlendirme` | `hoca` | Ders kararlarını kaydeder. `islem`: `taslak`, `ek_bilgi` (durum `Ek Bilgi İstendi` / `iade_edildi`) veya `kesinlestir` (nihai durum ders kararlarından hesaplanır, intibak sınıfı 1-4 zorunlu, transkript ve ders içerikleri belgeleri yüklenmiş olmalı; eksikse 422). `uygun_degil` ve `ek_belge` kararlarında gerekçe `ek_bilgi` ve `kesinlestir` işlemlerinde zorunludur, `taslak`ta değildir. Değerlendiren JWT'den alınır. |
 | `POST` | `/petitions/{id}/arsiv` | `ogrenci_isleri` | Değerlendirmesi kesinleşmiş dilekçeyi arşivler (`arsivlendi`, `arsivlenme_tarihi`, `arsivleyen_id` JWT'den). Nihai karar durumu ve belgeler değişmez. Kesinleşmemiş veya zaten arşivlenmiş dilekçede 409. |
-| `POST` | `/petitions/{id}/documents` | `ogrenci` (yalnızca kendi dilekçesi) | `multipart/form-data` ile belge yükler (`tur`: `transkript` veya `ders_icerikleri`, `dosya`: PDF/JPG/PNG, en fazla `MAX_DOSYA_MB`). Aynı türde belge varsa yenisi eskisinin yerine geçer (200); yeni belgede 201. Yalnızca `Beklemede` ve `Ek Bilgi İstendi` durumundaki, arşivlenmemiş dilekçelere yüklenebilir; diğer durumlarda 409. |
+| `POST` | `/petitions/{id}/documents` | `ogrenci` (yalnızca kendi dilekçesi) | `multipart/form-data` ile belge yükler (`tur`: `transkript` veya `ders_icerikleri`, `dosya`: yalnızca PDF, en fazla `MAX_DOSYA_MB`; başka türde 415). İlk yüklemede belge ve 1. sürüm oluşturulur (201). Aynı türde belge varsa **yeni bir sürüm** eklenir (200); önceki sürümler ve dosyaları silinmez, listeleme ve indirme en son sürümü gösterir. Aynı belgeye eşzamanlı yüklemede sürüm numarası çakışırsa bir kez yeniden denenir, yine çakışırsa 409 döner. Yalnızca `Beklemede` ve `Ek Bilgi İstendi` durumundaki, arşivlenmemiş dilekçelere yüklenebilir; diğer durumlarda 409. |
 | `GET` | `/petitions/{id}/documents` | Dilekçe sahibi öğrenci, `hoca`, `ogrenci_isleri` | Dilekçenin belgelerini listeler. Sunucudaki dosya yolu gösterilmez; her belge için `indirme_url` döner. |
 | `GET` | `/petitions/{id}/documents/{document_id}/download` | Listeleme ile aynı | Belgeyi indirir. Belge bu dilekçeye ait değilse veya dosya sunucuda yoksa 404. |
 
 Öğrenci kendi dilekçesini görüntülerken öğretim elemanının taslak kararlarını görmez: kesinleşmiş değerlendirmede bütün kararlar ve intibak sınıfı, ek bilgi istendiğinde yalnızca `ek_belge` kararı verilen dersler ve gerekçeleri gösterilir. `hoca_notu` ise öğrenciye gösterilen genel açıklamadır ve her zaman görünür.
 
-**Belge saklama:** Dosyalar `UPLOAD_DIR/petitions/<dilekçe_id>/<uuid>.<uzantı>` yoluna kaydedilir (`UPLOAD_DIR` varsayılanı proje kökündeki `uploads/`, git'e eklenmez). Veritabanındaki `dosya_yolu` bu klasöre göre göreli yoldur; kullanıcının dosya adı yalnızca indirme adı olarak `dosya_adi` alanında tutulur. Uzantı, MIME türü ve dosyanın ilk baytları (PDF/JPG/PNG imzası) birlikte doğrulanır.
+**Belge saklama:** Dosyalar `UPLOAD_DIR/petitions/<dilekçe_id>/<uuid>.<uzantı>` yoluna kaydedilir (`UPLOAD_DIR` varsayılanı proje kökündeki `uploads/`, git'e eklenmez). Veritabanındaki `dosya_yolu` bu klasöre göre göreli yoldur; kullanıcının dosya adı yalnızca indirme adı olarak `dosya_adi` alanında tutulur. Uzantı, MIME türü ve dosyanın ilk baytları (`%PDF-` imzası) birlikte doğrulanır. Her yükleme `document_versions` tablosuna sürüm numarası, SHA-256 özeti ve dosya boyutuyla kaydedilir. Bu değişiklikten önce yüklenmiş JPG/PNG dosyaları doğru türle indirilmeye devam eder.
 
 - **Swagger UI Dokümantasyonu:** `http://localhost:8000/docs`
 - **ReDoc Dokümantasyonu:** `http://localhost:8000/redoc`
@@ -206,7 +206,9 @@ PDF belgeler ──► Parser Agent ──► Öğretim elemanı onayı ──�
 - **Transkriptten:** ders kodu, ders adı, yerel kredi, AKTS, not, dönem, AGNO.
 - **Ders paketinden:** ders kodu, ders adı, yerel kredi, ders açıklaması, haftalık konular, öğrenme çıktıları.
 - **Çıktı sözleşmesi v1.1** (`app/agents/parser/sozlesme.py`): `ayrisma_durumu` (`tamamlandi` / `kismi` / `basarisiz`), uyarı kodları, kanıt (sayfa + satır) ve `guven_skoru`.
-- **Sürümler:** `transkript-0.2.9`, `ders-paketi-0.1.5`.
+- **Sürümler:** `transkript-0.2.9`, `ders-paketi-0.2.0`.
+- **Ders paketi biçimleri:** ders başına ayrı bilgi paketi ve birden çok dersi art arda listeleyen katalog biçimi (ör. `MTH101 Ders Adı (T-U-K)`). Sayfalarda tekrarlanan üst/alt bilgi ve e-imza satırları ders açıklamasına karıştırılmaz; alt satıra taşan ders adları birleştirilir.
+- **Yanlış belge türü:** Transkript olarak verilen belgede hiç not ve AGNO bulunamazsa (ör. ders kataloğu) sonuç `basarisiz`, hata kodu `belge_turu_uyumsuz` olur.
 - **Temel kurallar:**
   - Bulunamayan alan tahmin edilmez; `null` bırakılır ve uyarı eklenir.
   - Hesaplamalarda yerel kredi kullanılır; AKTS hesaplamada kullanılmaz.
@@ -304,7 +306,7 @@ python seed.py
 alembic current                                   # veritabanının hangi revizyonda olduğu
 alembic upgrade head                              # son sürüme getir
 alembic downgrade -1                              # bir revizyon geri al
-alembic revision --autogenerate --rev-id 0006 -m "aciklama"   # modelden yeni migration üret, sonra elle gözden geçir
+alembic revision --autogenerate --rev-id 00NN -m "aciklama"     # modelden yeni migration üret, sonra elle gözden geçir
 alembic check                                     # model ile veritabanı arasında fark var mı
 ```
 Migration'lar elle gözden geçirilir; PostgreSQL'e özgü adımlar (tetikleyici, düzenli ifade kısıtı) yalnızca `op.get_bind().dialect.name == "postgresql"` iken çalışır. Gerçek veritabanında her işlemden önce yedek alın.
@@ -418,12 +420,12 @@ ZORUNLU_POSTGRES=1 TEST_POSTGRES_URL=... python -m pytest tests/test_postgres_te
 2. **"Ek Bilgi İste" = `iade_edildi`:** Ayrı bir "eksik bilgi" durumu yoktur. Veritabanında `iade_edildi`, API ve arayüzde `Ek Bilgi İstendi` olarak görünür (bkz. [Dilekçe Durum Değerleri](#dilekçe-durum-değerleri-durumenum)). Öğrenci ek belge yükledikten sonra dilekçenin durumu otomatik değişmez; öğretim elemanı değerlendirmeye kaldığı yerden devam eder.
 3. **Hoca ataması yok:** Her `hoca` kullanıcısı bütün dilekçeleri görebilir, değerlendirebilir ve belgelerini indirebilir. Dilekçenin belirli bir öğretim elemanına/komisyona atanması sonraki aşamaya bırakılmıştır.
 4. **Veritabanı şeması Alembic ile yönetilir:** Şema değişiklikleri `alembic/versions/` altındaki migration'larla gelir (`alembic upgrade head`); `create_all` uygulamada kullanılmaz ve veritabanı sıfırlanmaz. Mevcut bir veritabanı, kontrollerden geçirilip `alembic stamp 0001` ile devralınır (bkz. [Kurulum, adım 4](#4-veritabanı-şemasının-kurulması-alembic-ve-seed-verilerinin-yüklenmesi)). Testler SQLite'ta `create_all` ile kurulur; PostgreSQL'e özgü adımlar (tetikleyiciler, düzenli ifade kısıtları) otomatik testlerde değil, elle denenir.
-5. **Belge saklama:** Belgeler sunucunun yerel diskinde (`UPLOAD_DIR`) tutulur; yedekleme, virüs taraması ve belge silme endpoint'i yoktur. Bir dilekçe silinirse veritabanı kayıtları silinir ancak disk üzerindeki dosyalar kalır.
+5. **Belge saklama:** Belgeler sunucunun yerel diskinde (`UPLOAD_DIR`) tutulur; yedekleme, virüs taraması ve belge silme endpoint'i yoktur. Aynı türde yeni belge yüklendiğinde eski sürümlerin dosyaları **silinmez**; bu nedenle disk kullanımı her yüklemeyle büyür ve şu an otomatik temizlik yoktur. Bir dilekçe silinirse veritabanı kayıtları silinir ancak disk üzerindeki dosyalar kalır.
 6. **Kullanılmayan durum değerleri:** `DurumEnum` içindeki `komisyon_tamamlandi` ve `arsivlendi` değerleri API tarafından kullanılmaz. Arşivleme `durum` alanını değiştirmez; `arsivlendi = true` alanıyla takip edilir.
 7. **Testlerin kapsamı:** Backend testleri SQLite üzerinde çalışır; PostgreSQL'e özgü davranışlar (ör. satır kilitleme `SELECT ... FOR UPDATE`) otomatik testlerle doğrulanmaz. Frontend için otomatik test yoktur.
 8. **`.env.development` git'te izlenir:** `.gitignore` `.env.*` dosyalarını hariç tutsa da Vite için gerekli `.env.development` dosyası repoda bulunur ve yalnızca `VITE_API_BASE_URL` içerir. Bu dosyaya **gizli bilgi (şifre, anahtar) eklenmemelidir**; eklenirse GitHub'a gönderilir.
 9. **Parser Agent API'ye bağlı değil:** Parser bağımsız bir modüldür ve testlerle doğrulanmıştır, ancak henüz bir endpoint veya veritabanı tablosu üzerinden çağrılmaz.
-10. **Belge türleri:** Belge yükleme API'si bugün PDF, JPG ve PNG kabul eder; Parser yalnızca metin içeren PDF okuyabilir. API genişletmesiyle yalnızca PDF kabul edilmesi planlanmaktadır.
+10. **Belge türleri:** Belge yükleme API'si yalnızca PDF kabul eder. Parser ise yalnızca metin içeren PDF'leri okuyabilir; taranmış (görüntü tabanlı) PDF yüklenebilir ancak Parser tarafından okunamaz. Daha önce yüklenmiş JPG/PNG belgeler indirilebilir durumda kalır.
 
 ---
 
@@ -477,7 +479,7 @@ intibak-sistemi/
 │   ├── models.py            # ORM modelleri ve Enum'lar
 │   └── main.py              # FastAPI uygulama giriş noktası
 ├── alembic.ini              # Alembic yapılandırması (bağlantı adresi DATABASE_URL'den)
-├── alembic/                 # env.py ve versions/ (0001 baseline, 0002–0004 Parser genişletmesi)
+├── alembic/                 # env.py ve versions/ (0001 baseline, 0002–0004 belge sürümleri ve Parser, 0006–0008 Matching; 0005 numarası bilerek kullanılmadı)
 ├── scripts/
 │   └── sha256_doldur.py     # Eski belge sürümlerinin boş sha256 değerlerini doldurur
 ├── tests/

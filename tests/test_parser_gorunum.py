@@ -296,7 +296,7 @@ def test_eklenen_dersin_ders_degil_isareti_geri_alinir():
 def test_isaretli_olmayan_dersin_geri_alinmasi_reddedilir(kayitlar):
     with pytest.raises(GorunumHatasi) as h:
         gorunum_olustur(TRANSKRIPT, kayitlar)
-    assert h.value.kod == "ders_degil_degil"
+    assert h.value.kod == "ders_degil_isaretlemesi_yok"
 
 
 def test_olmayan_derste_geri_alma_ders_bulunamadi():

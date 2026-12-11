@@ -205,7 +205,7 @@ class ParserGorunumu:
             ders = self.ders(kayit.ders_kaynagi, kayit.ders_sirasi)
             if not ders.ders_degil:
                 raise GorunumHatasi(
-                    "ders_degil_degil",
+                    "ders_degil_isaretlemesi_yok",
                     "Bu ders 'ders değil' olarak işaretli değil; yalnızca işaretli ders geri alınabilir.",
                 )
             ders.ders_degil = False

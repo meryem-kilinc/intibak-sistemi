@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Belge sürümü | **v0.4.8**: Matching v0.3 koduyla uyum: §5 şema örneği güncellendi; U24 (boş içerik uyarılarda da yok sayılır), U25 (bileşen içinde önce kaynak), U27 (kodlayıcı hata mesajı) eklemeleri; U33 (ΔK ≤ −2 çiftlerde içerik); U32'de Miray teyidi. **Kod durumu: Matching v0.3 (`matching-0.3.0`, commit `f16c88d`) bu sürüme uygundur.** v0.4.7: İçerik modeli (M23; A3 kapandı): `turkish-e5-large`, sabit yapılandırma ve kodlayıcı arayüzü (§3.2), `icerik_modeli_yok` uyarısı, çıktı şema sürümü 1.1, U23–U32 (§10.6), T64–T79 (§8.9), içerik modeli ölçümü (§7.5). **Kod durumu: Matching v0.2 bu sürümün §3.2 ve §10.6 dışındaki kısımlarına uygundur; Matching v0.3 (`matching-0.3.0`) bekleniyor.** v0.4.6: Matching v0.2 koduyla uyum: numaralar sayı olarak karşılaştırılır, roma rakamı yalnızca I–IV, M20 kredi hesaplanamasa da uygulanır, §4.2 sıra düzeltmesi, ı/i ve "Seçmeli I / II" notları, nihai test bölümü ölçümü (§7.4). **Kod durumu: Matching v0.2 (`matching-0.2.0`) bu sürüme uygundur.** v0.4.5: Miray'ın Matching veritabanı taslağı v1 ile uyum: belge kümesi koşulu (e), tür başına tek belge (M22), `girdi_ciftleri` anahtar adları, `baslatan_id` boş olabilir. v0.4.4: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6). |
+| Belge sürümü | **v0.4.9** (11 Aralık): Kaynak ders paketi kuralı (U34–U38, Meryem kararı): içerik yalnızca kaynak paketin güncel sürümündeki başarılı ve onaylı analizden alınır, kaynak paket Matching'i hiçbir zaman durdurmaz; geçerlilik koşulu (f) ve iki yeni geçersizlik nedeni (`kaynak_paket_surumu_degisti`, `kaynak_paket_analizi_degisti`); `matching_runs.kaynak_paket_belge_surumu_id` önerisi (§6.2); servis testleri T80–T88 (§8.10, Miray); belge türü adları (M3, M13). **Matching algoritması ve çıktı şeması değişmedi; kod durumu: Matching v0.3 (`matching-0.3.0`) bu sürüme uygundur.** Geçerlilik ve seçim kuralı Miray'ın servisinde, girdi hazırlama Meryem'in API'sinde uygulanacak. v0.4.8: Matching v0.3 koduyla uyum: §5 şema örneği güncellendi; U24 (boş içerik uyarılarda da yok sayılır), U25 (bileşen içinde önce kaynak), U27 (kodlayıcı hata mesajı) eklemeleri; U33 (ΔK ≤ −2 çiftlerde içerik); U32'de Miray teyidi. **Kod durumu: Matching v0.3 (`matching-0.3.0`, commit `f16c88d`) bu sürüme uygundur.** v0.4.7: İçerik modeli (M23; A3 kapandı): `turkish-e5-large`, sabit yapılandırma ve kodlayıcı arayüzü (§3.2), `icerik_modeli_yok` uyarısı, çıktı şema sürümü 1.1, U23–U32 (§10.6), T64–T79 (§8.9), içerik modeli ölçümü (§7.5). **Kod durumu: Matching v0.2 bu sürümün §3.2 ve §10.6 dışındaki kısımlarına uygundur; Matching v0.3 (`matching-0.3.0`) bekleniyor.** v0.4.6: Matching v0.2 koduyla uyum: numaralar sayı olarak karşılaştırılır, roma rakamı yalnızca I–IV, M20 kredi hesaplanamasa da uygulanır, §4.2 sıra düzeltmesi, ı/i ve "Seçmeli I / II" notları, nihai test bölümü ölçümü (§7.4). **Kod durumu: Matching v0.2 (`matching-0.2.0`) bu sürüme uygundur.** v0.4.5: Miray'ın Matching veritabanı taslağı v1 ile uyum: belge kümesi koşulu (e), tür başına tek belge (M22), `girdi_ciftleri` anahtar adları, `baslatan_id` boş olabilir. v0.4.4: ders adı yöntemi ve numaralı ders kontrolü (M20–M21), veritabanı kararları (§6). |
 | Matching çıktı şema sürümü | `MATCHING_SOZLESME_SURUMU = "1.1"` (Matching v0.3 ile; v0.1–v0.2'de `"1.0"`; `app/agents/matching/sozlesme.py`) |
 | Sürüm adları | Üç ayrı sürüm vardır: (1) bu belgenin **belge sürümü** (v0.4.x); (2) Matching çıktı JSON'unun **şema sürümü** (`MATCHING_SOZLESME_SURUMU`, veritabanında `matching_runs.sozlesme_surumu`); (3) ayrı bir belge olan **Parser–Matching Entegrasyon Sözleşmesi** (v1.1). Kodun sürümü ayrıca `MATCHING_SURUMU`dur (örn. `matching-0.3.0`). |
 | Dayandığı belgeler | İkinci Prototip Görev Bilgilendirmesi; Parser–Matching Entegrasyon Sözleşmesi v1.1 |
@@ -24,7 +24,7 @@ Matching kodu `app/agents/matching/` altındadır. Matching v0.3 (`MATCHING_SURU
 |---|---|---|
 | M1 | Öneriyi kim üretir | **Matching** kabul, ret ve belirsiz eşleşme önerisini üretir; ders adı, içerik ve yerel kredi kurallarını uygular. **Policy** Matching sonuçlarını akademik intibak kuralları açısından değerlendirir. Nihai karar öğretim elemanınındır. |
 | M2 | ΔK yönü | **ΔK = kaynak dersin yerel kredisi − KSÜ hedef dersinin yerel kredisi** |
-| M3 | Ders paketi | KSÜ hedef ders paketi **zorunludur**. Kaynak üniversitenin ders paketi ilk prototipte **zorunlu değildir**; yoksa Matching yalnızca ders adı ve yerel krediyle çalışır ve içerik karşılaştırmasının yapılamadığını sonuçta belirtir. |
+| M3 | Ders paketi | KSÜ hedef ders paketi **zorunludur**. Kaynak üniversitenin ders paketi ilk prototipte **zorunlu değildir**; yoksa Matching yalnızca ders adı ve yerel krediyle çalışır ve içerik karşılaştırmasının yapılamadığını sonuçta belirtir. **11 Aralık:** Kaynak paket yüklenmiş olsa bile içerik yalnızca güncel sürümündeki başarılı ve **onaylı** analizden alınır; değilse Matching yine çalışır, içerik karşılaştırılamadı olur (U34). Belge türleri: zorunlu `transkript` + `hedef_ders_icerigi` (frontend `hedef_ders_icerikleri`), isteğe bağlı `ders_icerigi` (frontend `ders_icerikleri`); zorunlu liste `parser_uygunluk.varsayilan_gerekli_turler()`'den gelir. |
 | M4 | Adı olmayan ders | Otomatik değerlendirmeye **alınmaz**. Yalnızca ders koduyla değerlendirme yapılmaz. Manuel inceleme için raporlanır. |
 | M5 | Parser güven skoru | Öğretim elemanına gösterilir; Matching benzerlik skorundan **ayrı** tutulur. Matching girdisine ve hesabına girmez. Sabit eşik yok. |
 | M6 | Kredi uyuşmazlığı | Esas değer **transkriptteki** yerel kredidir. Ders paketindeki kredi farklıysa onay ekranında uyarı gösterilir; öğretim elemanı değeri kesinleştirir. Matching yalnızca **onaylanmış** yerel krediyi kullanır. |
@@ -177,7 +177,7 @@ Bu kontroller Matching'in giriş noktasında yapılır; çağıran tarafa bırak
 | # | Koşul | Hata kodu |
 |---|---|---|
 | G1 | Kaynak transkript için Parser–Matching sözleşmesi §3.3 K1–K5 (geçerli onay, engelleyici uyarılar kapalı, onaylanan sürüm = güncel sürüm) | `onay_gecersiz` |
-| G2 | Her hedef paket analizi için K1–K5 (M13); kaynak ders paketi varsa onun için de | `onay_gecersiz` |
+| G2 | Her hedef paket analizi için K1–K5 (M13); kaynak ders paketi varsa onun için de. API onaysız kaynak paketi girdiye hiç koymaz (U35); bu kontrol yanlışlıkla konmasına karşı güvenlik ağıdır | `onay_gecersiz` |
 | G3 | Her `GirdiBelgesi`nde Parser sözleşme sürümü `"1.1"` | `sozlesme_surumu_desteklenmiyor` |
 | G4 | En az bir onaylı hedef paket var ve `hedef_dersler` boş değil (M3) | `hedef_paket_yok` |
 | G5 | `ciftler` boş değil | `cift_yok` |
@@ -371,9 +371,16 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
                            ∧ (c) Parser–Matching sözleşmesi K1–K5 sağlanıyor
                          ∧ (d) girdi_ciftleri == dilekçedeki güncel çiftler (aynı kod kuralıyla, §6.5)
                          ∧ (e) çalıştırmadaki belge kümesi == dilekçedeki gerekli türlerin güncel belge kümesi
+                         ∧ (f) kaynak paket (U34–U37):
+                               (f1) kaydedilen kaynak_paket_belge_surumu_id == kaynak paketin şimdiki güncel sürümü
+                                    (ikisi de null olabilir: o zaman da şimdi de kaynak paket yok)
+                             ∧ (f2) çalıştırmada kullanılan kaynak paket analizi (yoksa null)
+                                    == kaynak_paket_secimi(dilekçe)'nin şimdi döndürdüğü analiz (yoksa null)
   ```
 
-  Koşul (e), dilekçeye sonradan gerekli türde yeni bir belge eklenmesini yakalar; (b) bunu tek başına yakalamaz. Geçerlilik fonksiyonu geçersizlik nedenlerini kod olarak döndürür (Miray'ın taslağı §4): `durum_tamamlanmadi`, `cift_kumesi_degisti`, `onay_surumu_degisti`, `analiz_guncel_degil`, `onay_gecersiz`, `belge_kumesi_degisti`.
+  Koşul (e), dilekçeye sonradan gerekli türde yeni bir belge eklenmesini yakalar; (b) bunu tek başına yakalamaz. Kaynak paket artık gerekli tür olmadığından (e) onu kapsamaz; kaynak paketi (f) kapsar. Geçerlilik fonksiyonu geçersizlik nedenlerini kod olarak döndürür (Miray'ın taslağı §4): `durum_tamamlanmadi`, `cift_kumesi_degisti`, `onay_surumu_degisti`, `analiz_guncel_degil`, `onay_gecersiz`, `belge_kumesi_degisti`, ve v0.4.9 ile `kaynak_paket_surumu_degisti` (f1), `kaynak_paket_analizi_degisti` (f2). (f1) bozulmuşsa (f2) ayrıca raporlanmaz.
+
+  **Kaynak paket seçimi** (U34, tek fonksiyon): `kaynak_paket_secimi(dilekçe)` → dilekçedeki kaynak paketin güncel sürümündeki **en son başarılı** analiz, ancak bu analiz §2 "analiz kullanılabilir" koşulunu sağlıyorsa (onay var, onaylanan sürüm = güncel düzeltme sürümü, engelleyici uyarı yok); aksi hâlde (paket yok, analiz yok, işleniyor, başarısız, onaysız, onay geçersiz) **null**. API, Matching girdisini hazırlarken ve servis, geçerliliği hesaplarken **aynı fonksiyonu** kullanır (`varsayilan_gerekli_turler()` ile aynı tek kaynak ilkesi). Fonksiyonun yeri ve adı Miray'ındır.
 
   Kaynak veya hedef pakette düzeltme, yeni belge sürümü, aynı belgeye yeni başarılı analiz, dilekçeye gerekli türde yeni belge eklenmesi ya da dilekçedeki çiftlerde ekleme, silme veya kod değişikliği, eski çalıştırmayı kendiliğinden geçersiz kılar. Geçersiz çalıştırma **silinmez**; geçmiş kayıt olarak kalır, güncel sonuç olarak kullanılmaz. Geçerlilik için sütun eklenmez.
 - Öğretim elemanının nihai kararı bu tablolarda tutulmaz; `petition_courses.karar` ve mevcut değerlendirme akışında kalır.
@@ -394,6 +401,7 @@ Bu bölüm M13 gereği Matching tarafının tablo için verdiği alan listesidir
 | `cikti` | `tamamlandi` ise ✔ | `MatchingCiktisi`nin tamamı (JSON); değiştirilmez |
 | `baslatan_id` | | `users.id`, rol `hoca` (serviste kontrol). Oluşturulurken dolu; kullanıcı silinirse `NULL` olur (ON DELETE SET NULL, Parser tablolarıyla aynı). |
 | `girdi_ciftleri` | ✔ | Çalıştırmanın değerlendirdiği çiftlerin değişmez kopyası (JSON, §6.5) |
+| `kaynak_paket_belge_surumu_id` | | **[ÖNERİ, v0.4.9]** Çalıştırma başlatılırken dilekçedeki kaynak paketin güncel belge sürümü; kaynak paket yoksa null. Kaynak paket kullanılmasa da (onaysız, analiz yok) doldurulur; koşul (f1) için gereklidir. Kullanılan analiz ayrıca §6.3'te `kaynak_ders_paketi` rolüyle kaydedilir (yalnızca kullanıldıysa). Sütun adı, tipi ve migration Miray'ındır; aynı bilgi başka biçimde tutulabilir. |
 | `olusturma_tarihi` | ✔ | |
 | `baslangic_tarihi`, `bitis_tarihi` | | Çalışma başlayınca / bitince dolar |
 
@@ -656,6 +664,22 @@ Testlerde gerçek model indirilmez; sabit vektör döndüren **sahte kodlayıcı
 | T78 | `MatchingAyarlari()` varsayılanı | `icerik_celiski_esigi = None` (U28) |
 | T79 | Aynı girdi ve aynı sahte kodlayıcıyla iki çalıştırma | Çıktı birebir aynı |
 
+### 8.10 Kaynak paket seçimi ve geçerlilik (v0.4.9; servis ve API testleri)
+
+Bu testler Matching ajanının değil, **Miray'ın servisinin** (seçim, geçerlilik) ve **Meryem'in API'sinin** (girdi hazırlama) testleridir; dosyaları onlarındır. Matching testlerinde değişiklik yoktur. "Çalıştırma" tamamlanmış ve (f) dışındaki koşulları sağlayan bir Matching çalıştırmasıdır.
+
+| # | Durum | Beklenen |
+|---|---|---|
+| T80 | Kaynak paket yok; Matching çalıştırılır | Çalıştırma tamamlanır; girdide `kaynak_ders_paketi` rolü yok; `kaynak_paket_belge_surumu_id = null`; çalıştırma geçerli |
+| T81 | T80'den sonra kaynak paket yüklenir (analiz yok) | Geçersiz: `kaynak_paket_surumu_degisti` |
+| T82 | Kaynak paket var, analizi başarılı ama onaysız; Matching çalıştırılır | Çalıştırma tamamlanır, girdide kaynak paket yok (içerik karşılaştırılamadı); `kaynak_paket_belge_surumu_id` dolu; çalıştırma geçerli |
+| T83 | T82'den sonra kaynak paket analizi onaylanır | Geçersiz: `kaynak_paket_analizi_degisti` |
+| T84 | T82'den sonra kaynak paketin yeni sürümü yüklenir (yeni sürümün analizi henüz yok) | Geçersiz: `kaynak_paket_surumu_degisti`; `kaynak_paket_analizi_degisti` ayrıca raporlanmaz |
+| T85 | Kaynak paket onaylı; Matching çalıştırılır | Girdide `kaynak_ders_paketi` rolüyle o analiz var; §6.3'te kayıtlı; çalıştırma geçerli |
+| T86 | T85'ten sonra kaynak paket analizine düzeltme yapılır (onay geçersizleşir) | Geçersiz; mevcut `onay_surumu_degisti` / `onay_gecersiz` nedenleriyle birlikte `kaynak_paket_analizi_degisti` |
+| T87 | Kaynak paket için analiz başarısız veya işleniyor | `kaynak_paket_secimi` null döner; Matching başlatılabilir (zorunlular onaylıysa); kaynak paket Matching'i engellemez |
+| T88 | Aynı dilekçe için API'nin girdiye koyduğu kaynak analiz ile servisin geçerlilikte beklediği analiz | Her zaman aynı (tek fonksiyon, U34); eski sürüme ait onaylı analiz hiçbir zaman seçilmez |
+
 ---
 
 ## 9. Açık kararlar
@@ -738,3 +762,15 @@ Matching v0.1 yazılırken sözleşmenin ayrıntı vermediği noktalarda verilen
 | U31 | Bileşen ağırlıkları | Eşit ağırlık (değişmedi). Konular ve çıktılar henüz veriyle doğrulanmadı. |
 | U32 | Sürümler | `MATCHING_SURUMU = "matching-0.3.0"`; `MATCHING_SOZLESME_SURUMU = "1.1"` (yeni uyarı kodu). Veritabanında migration gerekmez: `uyarilar` JSON sütunudur ve CHECK kısıtı yoktur; içerik alanları 0–1 aralığındadır (Miray teyit etti). Sürüm 1.1'e `f16c88d` ile geçti. `app/core/matching_servis.py` henüz kendi `SOZLESME_SURUMU = "1.0"` sabitini kullanıyor; `matching` → `backend` PR'ında bu sabit `MATCHING_SOZLESME_SURUMU`'ndan alınacak ve `tests/test_matching_veritabani.py` satır 43 ile `tests/matching_yardimcilar.py` satır 87 sabite bağlanacak (Aslı ve Miray, aynı commit'te). Miray `calistirmayi_tamamla`'ya çıktı sürümü = kayıt sürümü kontrolü ekliyor. |
 | U33 | ΔK ≤ −2 çiftlerde içerik | Öneri ad benzerliğine bakılmadan `ret` olsa da içerik benzerliği (v0.2'deki gibi) hesaplanır ve kodlanır; yalnızca bilgi amaçlıdır (M7). |
+
+### 10.7 Kaynak ders paketi kuralı (11 Aralık 2026; Meryem kararı, Aslı önerisi)
+
+Matching algoritması ve çıktı şeması değişmez (`MATCHING_SURUMU = "matching-0.3.0"`, `MATCHING_SOZLESME_SURUMU = "1.1"`).
+
+| # | Konu | Karar |
+|---|---|---|
+| U34 | Kaynak paketin kullanımı | Yüklenmemiş → ad + kredi ile çalışır. Yüklenmiş ve güncel sürümünün en son başarılı analizi onaylı (§2 "analiz kullanılabilir") → içerik de karşılaştırılır. Yüklenmiş ama analiz yok / işleniyor / başarısız / onaysız / onay geçersiz → içerik karşılaştırılamadı, Matching yine çalışır. Eski bir sürüme ait onaylı analiz kullanılmaz. İsteğe bağlı belge Matching'i hiçbir zaman durdurmaz. Seçim tek fonksiyondadır: `kaynak_paket_secimi` (§6.1). |
+| U35 | Girdi hazırlama (API, Meryem) | API kaynak paketi girdiye yalnızca `kaynak_paket_secimi` bir analiz döndürürse koyar. Matching tarafında değişiklik yok; içerik gelmeyen çiftlerde mevcut `kaynak_icerik_yok` uyarısı ve `icerik_karsilastirmasi_yapildi = false` geçerlidir (T20). G2 güvenlik ağı olarak kalır. |
+| U36 | Geçerlilik (servis, Miray) | Matching sonucu çalıştırıldığı andaki belge ve analiz sürümlerine bağlıdır. Koşul (f): kaynak paketin güncel sürümü değişirse (yokken yüklenmesi dahil) `kaynak_paket_surumu_degisti`; sürüm aynı kalıp seçilecek analiz değişirse (onaylanması, onayının geçersizleşmesi, onaylı yeni analiz) `kaynak_paket_analizi_degisti`. Yeni sürümün analizi henüz tamamlanmamış olsa bile eski sonuç geçersizdir. Kaynak paket hiç yüklenmemişse sonuç geçerli kalır. |
+| U37 | Kayıt | Çalıştırma, başlatıldığı andaki kaynak paket belge sürümünü kaydeder (`kaynak_paket_belge_surumu_id`, §6.2, öneri); kullanılan analiz §6.3'te. |
+| U38 | Gösterim (frontend, Aslı) | Geçersizlik nedenleri Türkçe gösterilir: `kaynak_paket_surumu_degisti` → "Kaynak ders paketi değişti", `kaynak_paket_analizi_degisti` → "Kaynak ders paketi analizi değişti"; hoca içerikli sonuç için Matching'i yeniden çalıştırır. İçerik karşılaştırılamadıysa nedeni Parser analiz durumundan türetilir ("kaynak paket yüklenmedi" / "kaynak paket analizi onaylanmadı"). |

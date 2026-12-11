@@ -170,13 +170,14 @@ def yetki(login):
 def belge_ekle(db_session, yukleme_dizini):
     """Dilekçeye doğrudan (API'yi ve durum kuralını atlayarak) belge kaydı ve diskte dosyası ekler.
 
-    Tür verilmezse kesinleştirme için zorunlu iki belge (transkript, ders içeriği) eklenir.
-    dosya_yaz=False ise yalnızca veritabanı kaydı oluşturulur (dosyası kaybolmuş belge senaryosu).
+    Tür verilmezse kesinleştirme için zorunlu iki belge (transkript, KSÜ hedef ders paketi) eklenir.
+    Her belgeye, migration 0002'nin eski belgelere eklediği gibi 1. sürüm kaydı da eklenir (kesinleştirme
+    güncel sürümü denetler). dosya_yaz=False ise dosya diske yazılmaz (dosyası kaybolmuş belge senaryosu).
     """
 
     def _ekle(dilekce_id, *turler, dosya_yaz=True):
         belgeler = []
-        for tur in turler or (models.DosyaTurEnum.transkript, models.DosyaTurEnum.ders_icerigi):
+        for tur in turler or (models.DosyaTurEnum.transkript, models.DosyaTurEnum.hedef_ders_icerigi):
             goreli_yol = f"petitions/{dilekce_id}/{uuid.uuid4().hex}.pdf"
             if dosya_yaz:
                 yol = yukleme_dizini / goreli_yol
@@ -184,6 +185,9 @@ def belge_ekle(db_session, yukleme_dizini):
                 yol.write_bytes(ORNEK_PDF)
             belge = models.Document(petition_id=dilekce_id, tur=tur, dosya_adi=f"{tur.name}.pdf", dosya_yolu=goreli_yol)
             db_session.add(belge)
+            db_session.flush()
+            db_session.add(models.DocumentVersion(document_id=belge.id, surum_no=1, dosya_adi=belge.dosya_adi,
+                                                  dosya_yolu=goreli_yol))
             belgeler.append(belge)
         db_session.commit()
         return belgeler

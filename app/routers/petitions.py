@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.models import Document, DosyaTurEnum, Petition, PetitionCourse, User, DurumEnum, KararEnum, RolEnum
 from app.core import dosyalar
+from app.core.parser_uygunluk import guncel_surum, varsayilan_gerekli_turler
 from app.core.etiketler import (
     EK_BILGI_DURUMU,
     EK_BILGI_ETIKETI,
@@ -295,25 +296,48 @@ def _nihai_durum(kararlar: List[Optional[KararEnum]]) -> DurumEnum:
     return DurumEnum.kismen_onaylandi
 
 
-# Kesinleştirmeden önce dilekçede bulunması gereken belgeler
-ZORUNLU_BELGE_TURLERI = (DosyaTurEnum.transkript, DosyaTurEnum.ders_icerigi)
+# Kesinleştirmeden önce dilekçede bulunması gereken belgeler: transkript ve KSÜ hedef ders paketi
+# (`hedef_ders_icerigi`). Parser API ve Matching uygunluğu ile aynı tek kaynaktan gelir. Kaynak üniversite ders
+# paketi (`ders_icerigi`, ilk prototipteki "Onaylı Ders İçerikleri") isteğe bağlıdır ve hedef paketin yerine geçmez.
+ZORUNLU_BELGE_TURLERI = tuple(varsayilan_gerekli_turler())
 
 
 def _eksik_zorunlu_belgeler(db: Session, petition_id: int) -> List[str]:
     """Dilekçede bulunmayan zorunlu belge türlerini frontend anahtarlarıyla döner.
 
-    Yalnızca bu dilekçeye ait belge kayıtları sayılır. Kaydı olduğu hâlde dosyası sunucuda
-    bulunmayan (silinmiş veya yükleme klasörü dışını gösteren) belge de eksik kabul edilir.
+    Yalnızca bu dilekçeye ait belge kayıtları sayılır. Parser API ile aynı güncel sürüm mantığı kullanılır:
+    belgenin güncel (en yüksek numaralı) sürümü yoksa veya o sürümün dosyası sunucuda bulunamıyorsa
+    (silinmiş, yükleme klasörü dışını gösteriyor) belge eksik kabul edilir; eski bir sürümün dosyası sayılmaz.
     """
-    belgeler = db.query(Document).filter(Document.petition_id == petition_id).all()
-    mevcut_turler = {
-        belge.tur for belge in belgeler
-        if dosyalar.dosya_yolunu_coz(belge.dosya_yolu) is not None
-    }
+    belgeler = (
+        db.query(Document)
+        .filter(Document.petition_id == petition_id, Document.tur.in_(ZORUNLU_BELGE_TURLERI))
+        .all()
+    )
+    mevcut_turler = set()
     for belge in belgeler:
-        if belge.tur not in mevcut_turler:
-            logger.warning("Belge %s (dilekçe %s) kaydı var ancak dosyası bulunamadı", belge.id, petition_id)
+        surum = guncel_surum(db, belge.id)
+        if surum is not None and dosyalar.dosya_yolunu_coz(surum.dosya_yolu) is not None:
+            mevcut_turler.add(belge.tur)
+        else:
+            logger.warning("Belge %s (dilekçe %s) kaydı var ancak güncel sürümü veya dosyası bulunamadı",
+                           belge.id, petition_id)
     return [belge_turu_kodu(tur) for tur in ZORUNLU_BELGE_TURLERI if tur not in mevcut_turler]
+
+
+def _kaynak_paket_notu(db: Session, petition_id: int, eksikler: List[str]) -> str:
+    """Hedef paket eksik ama kaynak üniversite paketi (`ders_icerigi`) yüklüyse karışıklığı önleyen açıklama."""
+    if belge_turu_kodu(DosyaTurEnum.hedef_ders_icerigi) not in eksikler:
+        return ""
+    kaynak_var = db.query(Document.id).filter(
+        Document.petition_id == petition_id, Document.tur == DosyaTurEnum.ders_icerigi
+    ).first()
+    if kaynak_var is None:
+        return ""
+    return (
+        f" Dilekçedeki '{belge_turu_kodu(DosyaTurEnum.ders_icerigi)}' belgesi kaynak üniversitenin ders paketidir; "
+        f"KSÜ hedef ders paketinin ('{belge_turu_kodu(DosyaTurEnum.hedef_ders_icerigi)}') yerine geçmez."
+    )
 
 
 @router.put(
@@ -324,7 +348,8 @@ def _eksik_zorunlu_belgeler(db: Session, petition_id: int) -> List[str]:
         "Ders kararlarını kaydeder. `islem`: 'taslak' (kararlar kaydedilir, dilekçe kesinleşmez), "
         f"'ek_bilgi' (öğrenciden ek belge istenir, durum '{EK_BILGI_ETIKETI}' olur), "
         "'kesinlestir' (nihai durum ders kararlarından hesaplanır, değerlendirme kilitlenir; "
-        "transkript ve ders içerikleri belgeleri yüklenmiş olmalıdır). "
+        "transkript ve KSÜ hedef ders paketi (`hedef_ders_icerikleri`) belgelerinin güncel sürümleri yüklenmiş "
+        "olmalıdır; kaynak üniversite ders paketi (`ders_icerikleri`) isteğe bağlıdır). "
         "Değerlendiren öğretim elemanı JWT'den alınır."
     ),
 )
@@ -397,8 +422,9 @@ def degerlendir(
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=(
-                        "Kesinleştirmek için transkript ve ders içerikleri belgeleri yüklenmiş olmalıdır. "
+                        "Kesinleştirmek için transkript ve KSÜ hedef ders paketi belgeleri yüklenmiş olmalıdır. "
                         f"Eksik veya dosyası sunucuda bulunamayan belgeler: {eksik_belgeler}."
+                        + _kaynak_paket_notu(db, petition.id, eksik_belgeler)
                     ),
                 )
 

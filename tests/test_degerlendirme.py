@@ -507,7 +507,7 @@ def test_patch_hoca_disindaki_rollere_kapali(client, yetki, dilekce_olustur, rol
 
 # ── Kesinleştirme öncesi zorunlu belgeler ─────────────────────────────────────
 
-from app.models import Document, DosyaTurEnum  # noqa: E402
+from app.models import Document, DocumentVersion, DosyaTurEnum  # noqa: E402
 
 
 def _kesinlestir(client, yetki, dilekce, *kararlar):
@@ -538,8 +538,8 @@ def test_iki_belge_mevcutken_kesinlestirme_basarili(client, yetki, dilekce_olust
 
 
 @pytest.mark.parametrize("mevcut, eksik", [
-    (DosyaTurEnum.ders_icerigi, "transkript"),
-    (DosyaTurEnum.transkript, "ders_icerikleri"),
+    (DosyaTurEnum.hedef_ders_icerigi, "transkript"),
+    (DosyaTurEnum.transkript, "hedef_ders_icerikleri"),
 ])
 def test_eksik_belgeyle_kesinlestirme_reddedilir(client, yetki, dilekce_olustur, belge_ekle, db_session, mevcut, eksik):
     dilekce = dilekce_olustur()
@@ -548,7 +548,7 @@ def test_eksik_belgeyle_kesinlestirme_reddedilir(client, yetki, dilekce_olustur,
     res = _kesinlestir(client, yetki, dilekce)
 
     assert res.status_code == 422
-    assert eksik in res.json()["detail"]
+    assert f"'{eksik}'" in res.json()["detail"]
     kayit = _degismedi(db_session, dilekce["id"])
     assert kayit.intibak_sinifi is None
     assert kayit.dersler[0].karar is KararEnum.bekliyor
@@ -560,7 +560,7 @@ def test_hic_belge_yokken_kesinlestirme_reddedilir(client, yetki, dilekce_olustu
     res = _kesinlestir(client, yetki, dilekce)
 
     assert res.status_code == 422
-    assert "transkript" in res.json()["detail"] and "ders_icerikleri" in res.json()["detail"]
+    assert "'transkript'" in res.json()["detail"] and "'hedef_ders_icerikleri'" in res.json()["detail"]
     _degismedi(db_session, dilekce["id"])
 
 
@@ -588,12 +588,12 @@ def test_basarisiz_kesinlestirmede_taslak_degerlendirme_degismez(client, yetki, 
 def test_dosyasi_sunucuda_olmayan_belge_eksik_sayilir(client, yetki, dilekce_olustur, belge_ekle, db_session):
     dilekce = dilekce_olustur()
     belge_ekle(dilekce["id"], DosyaTurEnum.transkript)
-    belge_ekle(dilekce["id"], DosyaTurEnum.ders_icerigi, dosya_yaz=False)
+    belge_ekle(dilekce["id"], DosyaTurEnum.hedef_ders_icerigi, dosya_yaz=False)
 
     res = _kesinlestir(client, yetki, dilekce)
 
     assert res.status_code == 422
-    assert "ders_icerikleri" in res.json()["detail"]
+    assert "'hedef_ders_icerikleri'" in res.json()["detail"]
     assert "transkript" not in res.json()["detail"].split("belgeler:")[1]
     _degismedi(db_session, dilekce["id"])
 
@@ -602,12 +602,16 @@ def test_yukleme_klasoru_disini_gosteren_belge_eksik_sayilir(client, yetki, dile
     dilekce = dilekce_olustur()
     transkript, _ = belge_ekle(dilekce["id"])
     transkript.dosya_yolu = "../../conftest.py"
+    # Kesinleştirme güncel sürümün yolunu denetler; sürüm kayıtları değiştirilemediği için klasör dışını
+    # gösteren yeni bir güncel sürüm eklenir.
+    db_session.add(DocumentVersion(document_id=transkript.id, surum_no=2, dosya_adi="transkript.pdf",
+                                   dosya_yolu="../../conftest.py", sha256="0" * 64, boyut_bayt=1))
     db_session.commit()
 
     res = _kesinlestir(client, yetki, dilekce)
 
     assert res.status_code == 422
-    assert "transkript" in res.json()["detail"]
+    assert "'transkript'" in res.json()["detail"]
 
 
 def test_baska_dilekcenin_belgeleri_sayilmaz(client, yetki, dilekce_olustur, db_session):

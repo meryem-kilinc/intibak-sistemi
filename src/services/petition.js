@@ -27,7 +27,8 @@ export const belgeYuklenebilir = (d) =>
 //   ogrenci_ad / ogrenci_no / bolum   ← ogrenci nesnesi
 //   gelis_turu (etiket)               ← gelis_turu_kodu (enum değeri)
 //   degerlendirme { durum, sinif, tarih, dersler: { [ders_id]: { karar, gerekce } } }
-//   belgeler { transkript, ders_icerikleri } (dosya adları; GET /documents ile ayrıca çekilir)
+//   belgeler { transkript, hedef_ders_icerikleri, ders_icerikleri } (dosya adları; GET /documents ile ayrıca çekilir)
+//   transkript + hedef_ders_icerikleri zorunlu; ders_icerikleri isteğe bağlı (kaynak paket)
 //
 // NOT: telefon, adres ve basvuru_tarihi backend şemasında YOK. Formda gösterilir ama API'ye
 // gönderilmez; bu yüzden API'den gelen dilekçelerde bu alanlar boştur.
@@ -55,6 +56,7 @@ export const uyarla = (p, belgeListesi = null) => {
     belgeListesi: belgeListesi ?? [],
     belgeler: {
       transkript: belgeAdi('transkript'),
+      hedef_ders_icerikleri: belgeAdi('hedef_ders_icerikleri'),
       ders_icerikleri: belgeAdi('ders_icerikleri'),
     },
   }
@@ -135,13 +137,13 @@ export const arsivle = async (id) => {
 
 // ---------- Belgeler ----------
 
-// Belge listesi: [{ id, petition_id, tur: 'transkript' | 'ders_icerikleri', dosya_adi, yuklenme_tarihi, indirme_url }]
+// Belge listesi: [{ id, petition_id, tur: 'transkript' | 'hedef_ders_icerikleri' | 'ders_icerikleri', dosya_adi, yuklenme_tarihi, indirme_url }]
 export const getBelgeler = async (id) => {
   const res = await api.get(`/petitions/${id}/documents`)
   return res.data
 }
 
-// Belge yükle (multipart). tur: 'transkript' | 'ders_icerikleri'
+// Belge yükle (multipart). tur: 'transkript' | 'hedef_ders_icerikleri' | 'ders_icerikleri'
 export const belgeyiYukle = async (petitionId, tur, dosya) => {
   const formData = new FormData()
   formData.append('tur', tur)

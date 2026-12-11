@@ -88,7 +88,10 @@ export default function DileckePDF({ dilekce }) {
   const belgeler = dilekce.belgeler ?? {}
   const ekler = [
     { no: 1, baslik: 'Onaylı Transkript', dosya: belgeler.transkript },
-    { no: 2, baslik: 'Onaylı Ders İçerikleri', dosya: belgeler.ders_icerikleri },
+    { no: 2, baslik: 'KSÜ Hedef Ders Paketi', dosya: belgeler.hedef_ders_icerikleri },
+    ...(belgeler.ders_icerikleri
+      ? [{ no: 3, baslik: 'Kaynak Üniversite Ders Paketi', dosya: belgeler.ders_icerikleri }]
+      : []),
   ]
 
   return (
@@ -106,7 +109,7 @@ export default function DileckePDF({ dilekce }) {
         Bölümünüz <strong>{dilekce.ogrenci_no}</strong> numaralı öğrencisiyim. Daha önce okumuş
         olduğum lisans/önlisans programında almış olduğum ve aşağıda listesi verilen derslerin
         karşılarında verilen bölüm dersleri ile intibakının yapılmasını istiyorum. Daha önce almış
-        olduğum derslere ait onaylı transkript ve onaylı ders içerikleri ektedir. Gereğini arz ederim.
+        olduğum derslere ait onaylı transkript ve KSÜ hedef ders paketi ektedir. Gereğini arz ederim.
       </p>
 
       <div className="dilekce-kolonlar">

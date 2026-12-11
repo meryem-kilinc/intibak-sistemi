@@ -11,7 +11,7 @@ function AltBaslik({ ikon, children }) {
 }
 
 // Başvuru belgeleri iki kısımda gösterilir:
-//   1. Öğrencinin yüklediği belgeler (transkript, ders içerikleri) — indirilebilir
+//   1. Öğrencinin yüklediği belgeler (transkript, KSÜ hedef ders paketi, varsa kaynak paket) — indirilebilir
 //   2. Komisyon değerlendirme belgesi (intibak formu) — yalnızca değerlendirme kesinleştiyse
 //
 // onYazdir: intibak formunu yazdırır. IntibakFormuPDF, sayfada PanelLayout'un DIŞINDA render

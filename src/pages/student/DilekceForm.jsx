@@ -20,8 +20,9 @@ const bosDers = () => ({
 })
 
 const belgeTurleri = [
-  { anahtar: 'transkript', baslik: 'Onaylı Transkript', aciklama: 'Geldiğiniz üniversiteden alınmış, ıslak imzalı veya e-imzalı transkript' },
-  { anahtar: 'ders_icerikleri', baslik: 'Onaylı Ders İçerikleri', aciklama: 'Muafiyet istenen derslerin onaylı ders içerikleri (müfredat)' },
+  { anahtar: 'transkript', baslik: 'Onaylı Transkript', aciklama: 'Geldiğiniz üniversiteden alınmış, ıslak imzalı veya e-imzalı transkript.', zorunlu: true },
+  { anahtar: 'hedef_ders_icerikleri', baslik: 'KSÜ Hedef Ders Paketi', aciklama: 'KSÜ Bilgisayar Mühendisliği bölümünün ders paketini yükleyin.', zorunlu: true },
+  { anahtar: 'ders_icerikleri', baslik: 'Kaynak Üniversite Ders Paketi (İsteğe Bağlı)', aciklama: 'İsteğe bağlı. Yüklerseniz ders içerikleri de karşılaştırılır.', zorunlu: false },
 ]
 
 // ---------- Doğrulama kuralları ----------
@@ -160,7 +161,7 @@ export default function DilekceForm() {
     aciklama: '',
   })
   const [dersler, setDersler] = useState([bosDers()])
-  const [belgeler, setBelgeler] = useState({ transkript: null, ders_icerikleri: null })
+  const [belgeler, setBelgeler] = useState({ transkript: null, hedef_ders_icerikleri: null, ders_icerikleri: null })
   const [beyan, setBeyan] = useState(false)
   const [gonderimDenendi, setGonderimDenendi] = useState(false)
   // Kullanıcının yazdığı veya terk ettiği alanlar: { [alanId]: true }
@@ -198,8 +199,8 @@ export default function DilekceForm() {
       })
     })
 
-    belgeTurleri.forEach(({ anahtar, baslik }) => {
-      if (!belgeler[anahtar]) h[`belge-${anahtar}`] = `${baslik} yüklenmesi zorunludur.`
+    belgeTurleri.forEach(({ anahtar, baslik, zorunlu }) => {
+      if (zorunlu && !belgeler[anahtar]) h[`belge-${anahtar}`] = `${baslik} yüklenmesi zorunludur.`
     })
 
     if (!beyan) h.beyan = 'Devam etmek için beyanı onaylamalısınız.'
@@ -291,7 +292,7 @@ export default function DilekceForm() {
   }
 
   // 1) POST /petitions/ ile dilekçe oluşturulur (telefon, adres, basvuru_tarihi gönderilmez).
-  // 2) Dönen id ile iki belge POST /petitions/{id}/documents'a yüklenir (dilekçe "Beklemede" durumundadır).
+  // 2) Dönen id ile seçilen belgeler (iki zorunlu, varsa kaynak paket) POST /petitions/{id}/documents'a yüklenir (dilekçe "Beklemede" durumundadır).
   const dilekceyiGonder = async () => {
     if (gonderiliyor) return
     setGonderiliyor(true)
@@ -320,6 +321,7 @@ export default function DilekceForm() {
 
     const yuklenemeyenler = []
     for (const { anahtar, baslik } of belgeTurleri) {
+      if (!belgeler[anahtar]) continue // isteğe bağlı belge seçilmediyse yüklenmez
       try {
         await belgeyiYukle(yeni.id, anahtar, belgeler[anahtar].dosya)
       } catch (error) {
@@ -538,16 +540,16 @@ export default function DilekceForm() {
         {/* Belge Yükleme */}
         <div className="bg-white rounded-xl p-4 border border-gray-200">
           <h2 className="font-semibold text-gray-700 mb-1">Belgeler</h2>
-          <p className="text-xs text-gray-500 mb-3">PDF, JPG veya PNG formatında yükleyiniz. İki belge de zorunludur.</p>
+          <p className="text-xs text-gray-500 mb-3">Yalnızca PDF yükleyiniz; her belge türünden tek dosya yüklenir. Birden fazla dersin içeriğini tek PDF'te birleştiriniz. Transkript ve KSÜ hedef ders paketi zorunludur; kaynak üniversite ders paketi isteğe bağlıdır.</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {belgeTurleri.map(({ anahtar, baslik, aciklama }) => {
+            {belgeTurleri.map(({ anahtar, baslik, aciklama, zorunlu }) => {
               const dosya = belgeler[anahtar]
               const id = `belge-${anahtar}`
               const hata = hatalar[id]
               return (
                 <div key={anahtar}>
                   <p className="text-sm font-medium text-gray-700">
-                    {baslik} <span className="text-red-500">*</span>
+                    {baslik} {zorunlu && <span className="text-red-500">*</span>}
                   </p>
                   <p className="text-xs text-gray-500 mb-2">{aciklama}</p>
 
@@ -573,7 +575,7 @@ export default function DilekceForm() {
                         {hata ? '⚠ Belge yüklenmedi' : 'Dosya Seç'}
                       </span>
                       <span className="text-xs text-gray-400 mt-1">Dosya seçmek için tıklayın</span>
-                      <input {...hataProps(id)} type="file" accept=".pdf,.jpg,.jpeg,.png" className="sr-only"
+                      <input {...hataProps(id)} type="file" accept=".pdf,application/pdf" className="sr-only"
                         onChange={(e) => handleDosyaSec(anahtar, e)} />
                     </label>
                   )}

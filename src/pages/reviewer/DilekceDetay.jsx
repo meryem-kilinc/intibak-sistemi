@@ -188,14 +188,14 @@ function DegerlendirmeFormu({ baslangic, ilkBildirim }) {
     return gerekceGerekli(k?.karar) && !k.gerekce.trim()
   })
   // Backend kesinleştirmede iki zorunlu belgeyi de arar (yoksa 422 döner)
-  const eksikBelge = !dilekce.belgeler?.transkript || !dilekce.belgeler?.ders_icerikleri
+  const eksikBelge = !dilekce.belgeler?.transkript || !dilekce.belgeler?.hedef_ders_icerikleri
   const kesinlestirilebilir =
     sinif !== null && sayilar.bekleyen === 0 && eksikGerekceler.length === 0 && !eksikBelge
   const ekBilgiIstenebilir = sayilar.ekBelge > 0 && eksikGerekceler.length === 0
 
   const engelNedeni = [
     sinif === null && 'intibak sınıfı seçilmedi',
-    eksikBelge && 'öğrencinin zorunlu belgeleri eksik',
+    eksikBelge && 'transkript veya KSÜ hedef ders paketi eksik',
     sayilar.bekleyen > 0 && `${sayilar.bekleyen} ders karar bekliyor`,
     eksikGerekceler.length > 0 && `${eksikGerekceler.length} gerekçe eksik`,
   ].filter(Boolean).join(' · ')
